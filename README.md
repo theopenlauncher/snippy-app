@@ -5,17 +5,27 @@ with SwiftUI and AppKit. It aims to be an everyday replacement for [Shottr](http
 the same fast, keyboard-first *capture → tweak → copy* workflow — with its own design, no paid
 tiers, no nag screens and no telemetry.
 
-> **Status: early development (Milestone 1 — Foundation).** Snippy can capture the full screen
-> and copy, save or view the result. Area/window/scrolling capture, the annotation editor, OCR and
-> the rest of the feature set are being built milestone by milestone. See [ROADMAP.md](ROADMAP.md)
+> **Status: early development (Milestone 2 — Capture experience).** Snippy can capture an area
+> on a frozen screen, a window, or the full screen, and copy, save or view the result. Scrolling
+> capture, the annotation editor, OCR and the rest of the feature set are being built milestone by
+> milestone. See [ROADMAP.md](ROADMAP.md)
 > for exactly what works today and what's next.
 
 Snippy is not affiliated with Shottr or Electric Endeavors LLC.
 
 ## What works now
 
-- **Fullscreen capture** of the display under the pointer (Retina-aware, multi-display), from the
-  menu-bar icon, the File menu or a global shortcut (default **⇧⌘1**).
+- **Area capture on a frozen screen** (default **⇧⌘2**): every display freezes at once; drag a
+  selection with a live size readout. ⇧ square · L magnifier · hold Z for 10× · arrows/WASD nudge
+  one pixel · hold ⌘ for a slow, precise pointer · Esc cancels. A hint bar shows the keys. Works
+  across Spaces, over fullscreen apps and on mixed Retina/non-Retina monitors.
+- **Window capture** — Space in the overlay, or **Active window** (⌥⇧⌘3) / **Any window** (⌥⇧⌘4).
+  Covered windows are captured whole, on Wallpaper, Transparent (with shadow), a Solid colour, or
+  trimmed.
+- **Repeat last area** (⌥⇧⌘2), **Delayed capture** (⌥⇧⌘5; 3/5/10 s countdown), pointer
+  Always/Never/Automatic.
+- **Fullscreen capture** of the display under the pointer, or all displays combined (**⇧⌘1**).
+- **After-capture thumbnail** for area captures: copy, save, open, close or drag it into any app.
 - **After-capture actions** — any combination of: open in a viewer window, copy to the clipboard
   (PNG + TIFF), save to a folder.
 - **Viewer window** with zoom (pinch, ⌘+ / ⌘− / ⌘0 / ⌘1), crisp pixels when zoomed in,

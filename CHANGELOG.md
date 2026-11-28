@@ -6,6 +6,30 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Milestone 2 (Capture experience)
+- Frozen area selection: every display is captured at once and shown frozen in one non-activating
+  overlay panel per display (works across Spaces, over fullscreen apps and on mixed Retina/1×
+  setups). Live pixel-size badge, ⇧ for a square, Esc/right-click to cancel.
+- Precision aids: magnifier lens (L), 10× zoom while Z is held, one-pixel nudging with arrows or
+  WASD (⇧ for 10), ⌘ to slow the pointer, snapping to window edges, and a key-hint bar.
+- Window capture: Space in the overlay picks a window; *Capture Active Window* and *Capture Any
+  Window* shortcuts. Windows are captured whole even when covered. Backgrounds: Wallpaper,
+  Transparent (keeps shadow), Solid colour, Trim shadow.
+- Repeat last area, delayed capture (3/5/10 s with countdown HUD), pointer Always/Never/Automatic,
+  and an option to capture all displays combined into one image.
+- After-capture thumbnail for area captures with Copy, Save, Open, Close, drag-out and a chosen
+  auto-hide delay.
+- Default shortcuts: Area ⇧⌘2, Repeat ⌥⇧⌘2, Active window ⌥⇧⌘3, Any window ⌥⇧⌘4, Delayed ⌥⇧⌘5;
+  all actions listed in Settings → Shortcuts, the menu-bar menu and the File menu.
+- `SnippyCore`: `SelectionMath`, `DisplayLayout`/`RegionCompositor` (stitching across mixed-scale
+  displays), `WindowBackgroundComposer`, capture options; 91 unit tests in total.
+- `docs/MULTI_MONITOR_TEST_CHECKLIST.md`.
+
+### Changed — Milestone 2
+- Settings → Capture reorganised (after-capture, area selection, window capture, pointer and
+  timing, fullscreen); it now scrolls. The M1 "include pointer" switch migrates to the new
+  Always/Never setting.
+
 ### Added — Milestone 1 (Foundation)
 - Project documentation: `DESIGN.md` (design system), `ARCHITECTURE.md` (modules and decisions),
   `ROADMAP.md` (milestones mapped to the research feature inventory), `README.md`.

@@ -18,7 +18,9 @@ Product scope comes from [`research/FEATURES.md`](research/FEATURES.md); the vis
 │     ├── MenuBar/       StatusItemController (NSStatusItem + NSMenu, glyph pulse)                │
 │     ├── Hotkeys/       HotkeyCenter (Carbon RegisterEventHotKey) · ShortcutRecorder (SwiftUI)    │
 │     ├── Permissions/   PermissionsService · PermissionsWindow (onboarding, live status)          │
-│     ├── Capture/       ScreenCaptureService (ScreenCaptureKit) · CaptureCoordinator              │
+│     ├── Capture/       ScreenCaptureService · CaptureCoordinator · WindowList · CountdownHUD     │
+│     ├── Overlay/       OverlayController (selection session) · OverlayPanel (per-display panel)  │
+│     ├── Thumbnail/     ThumbnailController (after-capture preview, drag-out)                     │
 │     ├── Output/        ClipboardService · SaveService · ImageExportPipeline                      │
 │     ├── Viewer/        CaptureWindowController (M1 viewer → becomes Editor/ in M3)               │
 │     ├── Feedback/      ToastCenter (non-activating HUD panels)                                   │
@@ -40,7 +42,6 @@ package target, OS integration in the app):
 
 | Module | Milestone | Responsibility |
 |---|---|---|
-| `Overlay/` (app) | M2 | Frozen multi-display selection overlay, window picking, lens, key-hint bar |
 | `SnippyEditorModel` (package) | M3 | Document, annotation model (Codable), undo stack, hit-testing, geometry |
 | `SnippyRender` (package) | M3 | Core Graphics renderer for annotations and export; effects (pixelate, blur, erase) |
 | `Editor/` (app) | M3 | Editor window, canvas NSView, tools, properties panel |
@@ -114,8 +115,34 @@ Key points:
 - **Own windows** (toasts, overlays, viewer) are excluded from captures via `SCContentFilter`'s
   `excludingWindows`, matched by our process ID.
 - **Latency.** The process stays resident; shareable content is fetched per capture (fast, and
-  always correct after display changes). The M2 frozen overlay captures all displays in parallel at
-  hotkey time.
+  always correct after display changes).
+
+### 3.1 Frozen overlay (M2)
+
+```
+Hotkey ─► WindowList (CGWindowList, front→back, Cocoa points)   ─┐
+       └► ScreenCaptureService.snapshotDisplays (all displays,   │
+          captures started together, then awaited)               ├─► OverlayController
+                                                                 ┘     one OverlayPanel per display
+OverlayResult ─► .area(rect)    → RegionCompositor crops/stitches the frozen images
+              ├► .window(info)  → live SCContentFilter(desktopIndependentWindow:) + WindowBackgroundComposer
+              └► .cancelled     → nothing
+```
+
+- **Panels**: borderless `NSPanel`s, `.nonactivatingPanel`, level `.screenSaver`, collection
+  behaviour `.canJoinAllSpaces + .fullScreenAuxiliary + .stationary`. They become key (to get
+  Esc/Space/arrows) **without activating Snippy**, so the captured app keeps its active title bar
+  and fullscreen Spaces don't switch. Mouse-move tracking uses `.activeAlways` areas.
+- **One model, many views**: selection, pointer and mode live in `OverlayController` in global
+  Cocoa points; each panel's canvas draws only what falls on its display. The frozen image is a
+  `CALayer`'s contents (GPU-composited); dimming, selection, lens and hint bar are drawn above it.
+- **Precision and nudging** move a logical pointer and warp the system cursor onto it
+  (`CGWarpMouseCursorPosition` + `CGAssociateMouseAndMouseCursorPosition`), so the visible cursor
+  is always where the selection corner goes.
+- **Mixed scales**: `DisplayLayout` splits a region into per-display pieces; the output uses the
+  largest scale touched and enlarges 1× pieces with nearest-neighbour sampling. Pure and tested.
+- **Window snapping/picking** uses the window list read before the overlay appears, so it matches
+  the frozen picture.
 
 ---
 
@@ -217,3 +244,5 @@ Key points:
 | D7 | **Signing configured via optional `Config/Local.xcconfig`** (git-ignored) | Contributors build ad-hoc signed with no Apple account; maintainers sign with their Developer ID locally/CI. Ad-hoc builds lose Screen Recording permission on every rebuild — documented in README | Easy |
 | D8 | **Frozen-screen overlay as the only area selector (M2)** | One good selector that handles Spaces and fullscreen apps, instead of Shottr's Advanced + Legacy pair | Medium |
 | D9 | **No hosted cloud** | Uploads (M5+) will be S3-compatible only; no Snippy servers, accounts or telemetry | — |
+| D10 | **Overlay panels never activate Snippy** | Keeps the target app's appearance (active title bar, open menus) in the frozen image and avoids Space switches over fullscreen apps. Cost: cursor can't be hidden, so precision mode warps the real cursor instead of drawing a custom one | Easy |
+| D11 | **Delayed capture ends in the frozen overlay, not a fullscreen grab** | Lets you freeze menus/hover states, then still choose exactly what to keep | Easy |

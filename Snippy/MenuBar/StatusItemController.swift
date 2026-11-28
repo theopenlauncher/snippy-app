@@ -40,6 +40,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         for action in HotkeyAction.allCases {
+            if action == .captureActiveWindow || action == .captureDelayed { menu.addItem(.separator()) }
             let item = NSMenuItem(title: menuTitle(for: action), action: #selector(runAction(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = action.rawValue
@@ -47,6 +48,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             applyShortcut(environment.hotkeys.combo(for: action), to: item)
             menu.addItem(item)
         }
+        menu.addItem(delaySubmenuItem())
 
         menu.addItem(.separator())
         menu.addItem(makeItem("Settings…", #selector(showSettings), key: ","))
@@ -57,8 +59,30 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func menuTitle(for action: HotkeyAction) -> String {
         switch action {
-        case .captureFullscreen: "Capture Fullscreen"
+        case .captureDelayed: "\(action.menuTitle) (\(environment.preferences.captureDelaySeconds) s)"
+        case .captureFullscreen where environment.preferences.combineAllDisplays: "Capture All Displays"
+        default: action.menuTitle
         }
+    }
+
+    /// "Delay ▸ 3 / 5 / 10 seconds": picks the delay used by Delayed Capture.
+    private func delaySubmenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Delay", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "Delay")
+        let current = environment.preferences.captureDelaySeconds
+        for seconds in CaptureDelay.options {
+            let item = NSMenuItem(title: "\(seconds) seconds", action: #selector(setDelay(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = seconds
+            item.state = seconds == current ? .on : .off
+            submenu.addItem(item)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+
+    @objc private func setDelay(_ sender: NSMenuItem) {
+        environment.preferences.defaults.set(sender.tag, forKey: PreferenceKey.captureDelay)
     }
 
     private func makeItem(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem {

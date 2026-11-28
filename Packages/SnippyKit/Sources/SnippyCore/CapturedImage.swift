@@ -6,6 +6,12 @@ import Foundation
 public enum CaptureKind: String, Sendable, Codable, CaseIterable {
     /// The whole display under the pointer.
     case fullscreen
+    /// Every display combined into one image.
+    case allDisplays
+    /// A rectangle chosen on the frozen overlay (or repeated from the last one).
+    case area
+    /// A single window, captured whole even if other windows cover it.
+    case window
 }
 
 /// A finished capture plus the context needed to export it correctly.

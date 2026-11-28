@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CoreGraphics
 import Foundation
 
 /// `UserDefaults` keys. Declared once so SwiftUI `@AppStorage` bindings and services agree.
@@ -12,7 +13,22 @@ public enum PreferenceKey {
     public static let afterCaptureShow = "capture.after.show"
     public static let afterCaptureCopy = "capture.after.copy"
     public static let afterCaptureSave = "capture.after.save"
+    /// Legacy M1 boolean; migrated to `pointerMode`.
     public static let includePointer = "capture.includePointer"
+    public static let pointerMode = "capture.pointerMode"
+    static let migratedPointerMode = "capture.pointerMode.migrated"
+    public static let combineAllDisplays = "capture.fullscreen.combineAllDisplays"
+    public static let windowBackground = "capture.window.background"
+    public static let windowBackgroundColor = "capture.window.backgroundColor"
+    public static let captureDelay = "capture.delay.seconds"
+    public static let lastAreaRect = "capture.area.lastRect"
+    public static let areaShowsThumbnail = "capture.area.showThumbnail"
+    public static let thumbnailAutoHide = "capture.thumbnail.autoHideSeconds"
+
+    // Overlay
+    public static let overlayShowsLens = "overlay.showLens"
+    public static let overlayShowsHints = "overlay.showHints"
+    public static let overlaySnapsToWindows = "overlay.snapToWindows"
 
     // Output
     public static let saveFolderPath = "output.folderPath"
@@ -33,6 +49,9 @@ public enum PreferenceDefaults {
             .appendingPathComponent("Snippy", isDirectory: true)
     }
 
+    /// Soft neutral grey that suits light and dark windows.
+    public static let defaultWindowBackgroundColor = SRGBColor(hex: "#E3E6EB")!
+
     public static var all: [String: Any] {
         [
             PreferenceKey.showInDock: false,
@@ -42,6 +61,16 @@ public enum PreferenceDefaults {
             PreferenceKey.afterCaptureCopy: false,
             PreferenceKey.afterCaptureSave: false,
             PreferenceKey.includePointer: false,
+            PreferenceKey.pointerMode: PointerMode.never.rawValue,
+            PreferenceKey.combineAllDisplays: false,
+            PreferenceKey.windowBackground: WindowBackground.wallpaper.rawValue,
+            PreferenceKey.windowBackgroundColor: defaultWindowBackgroundColor.hex,
+            PreferenceKey.captureDelay: CaptureDelay.defaultSeconds,
+            PreferenceKey.areaShowsThumbnail: false,
+            PreferenceKey.thumbnailAutoHide: ThumbnailAutoHide.defaultSeconds,
+            PreferenceKey.overlayShowsLens: true,
+            PreferenceKey.overlayShowsHints: true,
+            PreferenceKey.overlaySnapsToWindows: true,
             PreferenceKey.saveFolderPath: defaultSaveFolder.path,
             PreferenceKey.saveFormat: ImageFormat.png.rawValue,
             PreferenceKey.jpegQuality: 0.9,
@@ -86,6 +115,18 @@ public struct Preferences: @unchecked Sendable {
 
     public func registerDefaults() {
         defaults.register(defaults: PreferenceDefaults.all)
+        migrateLegacyValues()
+    }
+
+    /// M1 stored "include pointer" as a boolean. Carry an explicit "on" over to `.always`, once.
+    /// (A flag is used because registered defaults make "never set" indistinguishable from
+    /// "set to the default".)
+    func migrateLegacyValues() {
+        guard !defaults.bool(forKey: PreferenceKey.migratedPointerMode) else { return }
+        if defaults.bool(forKey: PreferenceKey.includePointer) {
+            defaults.set(PointerMode.always.rawValue, forKey: PreferenceKey.pointerMode)
+        }
+        defaults.set(true, forKey: PreferenceKey.migratedPointerMode)
     }
 
     public var afterCaptureActions: AfterCaptureActions {
@@ -96,7 +137,44 @@ public struct Preferences: @unchecked Sendable {
         return actions
     }
 
-    public var includePointer: Bool { defaults.bool(forKey: PreferenceKey.includePointer) }
+    public var pointerMode: PointerMode {
+        PointerMode(rawValue: defaults.string(forKey: PreferenceKey.pointerMode) ?? "") ?? .never
+    }
+
+    public var combineAllDisplays: Bool { defaults.bool(forKey: PreferenceKey.combineAllDisplays) }
+
+    public var windowBackground: WindowBackground {
+        WindowBackground(rawValue: defaults.string(forKey: PreferenceKey.windowBackground) ?? "") ?? .wallpaper
+    }
+
+    public var windowBackgroundColor: SRGBColor {
+        SRGBColor(hex: defaults.string(forKey: PreferenceKey.windowBackgroundColor) ?? "")
+            ?? PreferenceDefaults.defaultWindowBackgroundColor
+    }
+
+    public var captureDelaySeconds: Int {
+        CaptureDelay.sanitized(defaults.integer(forKey: PreferenceKey.captureDelay))
+    }
+
+    public var areaShowsThumbnail: Bool { defaults.bool(forKey: PreferenceKey.areaShowsThumbnail) }
+
+    public var thumbnailAutoHideSeconds: Int {
+        ThumbnailAutoHide.sanitized(defaults.integer(forKey: PreferenceKey.thumbnailAutoHide))
+    }
+
+    public var overlayShowsLens: Bool {
+        get { defaults.bool(forKey: PreferenceKey.overlayShowsLens) }
+        nonmutating set { defaults.set(newValue, forKey: PreferenceKey.overlayShowsLens) }
+    }
+
+    public var overlayShowsHints: Bool { defaults.bool(forKey: PreferenceKey.overlayShowsHints) }
+    public var overlaySnapsToWindows: Bool { defaults.bool(forKey: PreferenceKey.overlaySnapsToWindows) }
+
+    /// The last area captured (Cocoa global points), for *Repeat last area*.
+    public var lastAreaRect: CGRect? {
+        get { RectCodec.decode(defaults.string(forKey: PreferenceKey.lastAreaRect)) }
+        nonmutating set { defaults.set(newValue.map(RectCodec.encode), forKey: PreferenceKey.lastAreaRect) }
+    }
     public var showInDock: Bool { defaults.bool(forKey: PreferenceKey.showInDock) }
     public var showToasts: Bool { defaults.bool(forKey: PreferenceKey.showToasts) }
 

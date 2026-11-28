@@ -78,9 +78,9 @@ private struct OnboardingView: View {
                 .overlay(RoundedRectangle(cornerRadius: SnippyRadius.panel, style: .continuous)
                     .strokeBorder(SnippyColor.separator))
 
-            if let combo = environment.hotkeys.combo(for: .captureFullscreen) {
+            if let combo = environment.hotkeys.combo(for: .captureArea) {
                 HStack(spacing: SnippySpacing.s) {
-                    Text("Capture your screen with")
+                    Text("Capture an area with")
                     KeyComboView(parts: environment.hotkeys.displayParts(for: combo))
                     Text("or from the menu-bar icon.")
                 }
