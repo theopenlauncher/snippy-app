@@ -1,2 +1,15 @@
 research/
 .DS_Store
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Local signing configuration
+Config/Local.xcconfig

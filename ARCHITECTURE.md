@@ -1,0 +1,219 @@
+# Snippy Architecture
+
+This document describes how Snippy is structured, why, and the technical decisions that would be
+expensive to reverse. Update it whenever a module, boundary or decision changes.
+
+Product scope comes from [`research/FEATURES.md`](research/FEATURES.md); the visual system from
+[DESIGN.md](DESIGN.md); progress from [ROADMAP.md](ROADMAP.md).
+
+---
+
+## 1. High-level shape
+
+```
+┌──────────────────────────── Snippy.app (AppKit lifecycle, Swift 6) ────────────────────────────┐
+│                                                                                                 │
+│  App/            AppDelegate · AppEnvironment (service container) · MainMenu · ActivationPolicy │
+│     │                                                                                           │
+│     ├── MenuBar/       StatusItemController (NSStatusItem + NSMenu, glyph pulse)                │
+│     ├── Hotkeys/       HotkeyCenter (Carbon RegisterEventHotKey) · ShortcutRecorder (SwiftUI)    │
+│     ├── Permissions/   PermissionsService · PermissionsWindow (onboarding, live status)          │
+│     ├── Capture/       ScreenCaptureService (ScreenCaptureKit) · CaptureCoordinator              │
+│     ├── Output/        ClipboardService · SaveService · ImageExportPipeline                      │
+│     ├── Viewer/        CaptureWindowController (M1 viewer → becomes Editor/ in M3)               │
+│     ├── Feedback/      ToastCenter (non-activating HUD panels)                                   │
+│     └── Settings/      SettingsWindowController (NSTabViewController) + SwiftUI tabs             │
+│                                                                                                 │
+│  ─────────────────────────────── depends on ───────────────────────────────                     │
+│                                                                                                 │
+│  Packages/SnippyKit (Swift package, macOS 14+, Swift 6 language mode)                           │
+│     ├── SnippyCore    pure logic, no UI: geometry & coordinate transforms, KeyCombo, filename   │
+│     │                 templates & timecodes, preferences keys/defaults, capture configuration,  │
+│     │                 image encoding (ImageIO), image scaling. Fully unit-tested.               │
+│     └── SnippyDesign  design tokens (colour, type, spacing, radius, motion) and reusable        │
+│                       SwiftUI components (StatusBadge, KeycapView, Readout, ToastView, …)       │
+└─────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Planned modules (added in later milestones, same pattern — pure logic in `SnippyCore` or a new
+package target, OS integration in the app):
+
+| Module | Milestone | Responsibility |
+|---|---|---|
+| `Overlay/` (app) | M2 | Frozen multi-display selection overlay, window picking, lens, key-hint bar |
+| `SnippyEditorModel` (package) | M3 | Document, annotation model (Codable), undo stack, hit-testing, geometry |
+| `SnippyRender` (package) | M3 | Core Graphics renderer for annotations and export; effects (pixelate, blur, erase) |
+| `Editor/` (app) | M3 | Editor window, canvas NSView, tools, properties panel |
+| `SnippyVision` (package) | M4 | OCR (Vision text), QR decoding, text masks for Blur/Erase Text |
+| `SnippyStitch` (package) | M4 | Scrolling-capture frame alignment & stitching (pure, fixture-tested) |
+| `ScrollCapture/` (app) | M4 | SCStream frames + CGEvent scrolling, progress HUD |
+| `Pin/`, `History/`, `Automation/` (app) | M5 | Pinned windows, history store/browser, URL scheme & App Intents |
+
+### Dependency rules
+
+1. `SnippyCore` imports only Foundation, CoreGraphics, ImageIO, UniformTypeIdentifiers (and later
+   Accelerate/Vision). **No AppKit, no SwiftUI** — so it is deterministic and testable with
+   `swift test`.
+2. `SnippyDesign` imports SwiftUI/AppKit for tokens and components but contains **no app logic**.
+3. App modules may depend on both packages; packages never depend on the app.
+4. App modules talk to each other through the services in `AppEnvironment`, not through global
+   singletons. Views receive the services they need explicitly.
+
+---
+
+## 2. Application lifecycle
+
+- **Entry point:** `main.swift` creates `NSApplication`, installs `AppDelegate`, and runs. We use the
+  AppKit lifecycle (not the SwiftUI `App` protocol) because Snippy is mostly windowless, needs
+  precise control of windows/panels and activation policy, and SwiftUI's `Settings` scene cannot be
+  opened reliably from AppKit code (`openSettings` exists only inside SwiftUI views).
+- **Startup:** `AppDelegate.applicationDidFinishLaunching` builds `AppEnvironment`, registers
+  default preferences, installs the main menu, the status item and global hotkeys, then shows the
+  permissions onboarding on first launch (or whenever Screen Recording is missing).
+- **Single instance:** if another copy with the same bundle identifier is already running, the new
+  instance activates it and terminates.
+- **Activation policy:** Snippy is a menu-bar app (`LSUIElement = YES`). `ActivationPolicyController`
+  switches to `.regular` (Dock icon + main menu) while any Snippy window (viewer/editor, Settings,
+  onboarding) is open, or permanently if *Show in Dock* is on, and back to `.accessory` otherwise.
+  This gives editor windows a real menu bar (File/Edit/…) without a permanent Dock icon.
+- **Reopen:** launching Snippy again (Finder/Spotlight/Dock) while it runs opens Settings — the
+  escape hatch when the menu-bar icon is hidden.
+
+---
+
+## 3. Capture pipeline
+
+```
+Hotkey / menu / (URL, App Intent in M5)
+        │  CaptureRequest { kind, display selection, options }
+        ▼
+CaptureCoordinator ── checks PermissionsService ──► onboarding if missing
+        │
+        ▼
+ScreenCaptureService (ScreenCaptureKit)
+   SCShareableContent → pick SCDisplay under pointer → SCContentFilter(display, excluding Snippy windows)
+   SCStreamConfiguration: width/height in *pixels*, showsCursor per setting, sRGB/P3 colour space
+   SCScreenshotManager.captureImage → CGImage
+        │  CapturedImage { cgImage, scale, displayID, captureRect(points), date, frontmostAppName }
+        ▼
+AfterCaptureActions (preferences): show · copy · save   (+ pin/thumbnail in later milestones)
+        ├─ ClipboardService  (PNG + TIFF on the pasteboard)
+        ├─ SaveService       (folder + filename template + format → ImageEncoder)
+        ├─ CaptureWindowController / Editor
+        └─ ToastCenter       (confirmation)
+```
+
+Key points:
+- **Pixels vs points.** Every captured image carries its `scale` (backing scale factor of the
+  source display). Sizes shown to the user default to points; DPI metadata written on export is
+  `72 × scale` (144 for Retina). Downscaling to 1× is an export option.
+- **Coordinate spaces.** Three spaces exist: Cocoa global (points, origin bottom-left of the
+  primary display), Quartz/ScreenCaptureKit global (points, origin top-left of the primary display),
+  and image pixels (origin top-left). All conversions live in `SnippyCore.ScreenGeometry` and are
+  unit-tested, including mixed-scale multi-display layouts and displays above/left of the primary.
+- **Own windows** (toasts, overlays, viewer) are excluded from captures via `SCContentFilter`'s
+  `excludingWindows`, matched by our process ID.
+- **Latency.** The process stays resident; shareable content is fetched per capture (fast, and
+  always correct after display changes). The M2 frozen overlay captures all displays in parallel at
+  hotkey time.
+
+---
+
+## 4. Permissions
+
+`PermissionsService` is the single source of truth:
+
+| Permission | Check | Request | Needed for |
+|---|---|---|---|
+| Screen Recording | `CGPreflightScreenCaptureAccess()` | `CGRequestScreenCaptureAccess()` then deep link to System Settings | Every capture |
+| Accessibility | `AXIsProcessTrusted()` | `AXIsProcessTrustedWithOptions(prompt: true)` | Scrolling capture (posting scroll events), M4 |
+
+- The onboarding window polls status once per second while visible, so it updates the moment the
+  user flips a switch in System Settings.
+- macOS often only applies a new Screen Recording grant after relaunch. If a capture attempt fails
+  with a TCC error while preflight says "granted" — or the user just granted access — Snippy offers
+  **Relaunch Snippy** (spawns a new instance via `NSWorkspace.openApplication` with
+  `createsNewApplicationInstance`, then terminates).
+- **Location check:** if the app runs from outside `/Applications` or `~/Applications` (e.g. a DMG,
+  Downloads or DerivedData), onboarding warns that permissions and login items may attach to the
+  wrong copy — the most common Shottr FAQ failure.
+
+---
+
+## 5. Global hotkeys
+
+- `HotkeyCenter` wraps Carbon `RegisterEventHotKey`. It needs **no permission**, swallows the key
+  combination, and works while Snippy is in the background. One `EventHandlerRef` on the
+  application event target dispatches `kEventHotKeyPressed` to the registered action.
+- Shortcuts are stored per action as `KeyCombo` (`keyCode` + Carbon modifier mask) in
+  `UserDefaults`. `KeyCombo` lives in `SnippyCore` with its display formatting (⌃⌥⇧⌘ order) and is
+  unit-tested; the current keyboard layout's key labels come from `UCKeyTranslate` in the app.
+- Registration failures (combo taken by another app → `eventHotKeyExistsErr`) are surfaced in the
+  Shortcuts tab next to the offending recorder.
+- While a recorder is active, all hotkeys are temporarily unregistered so the user can re-record an
+  existing combo.
+- **Decision: no third-party hotkey library.** `KeyboardShortcuts` (MIT) is excellent, but the
+  Carbon surface we need is ~150 lines, and avoiding the dependency keeps the build offline and
+  reproducible.
+
+---
+
+## 6. Output
+
+- **Clipboard:** `ClipboardService` writes PNG **and** TIFF representations (PNG for modern apps and
+  clipboard managers, TIFF for legacy apps). Text (OCR, colours) is written as plain strings.
+- **Encoding:** `SnippyCore.ImageEncoder` uses ImageIO (`CGImageDestination`) for PNG, JPEG and HEIC
+  with DPI metadata and an optional 1× downscale (`ImageScaler`, Core Graphics high-quality
+  interpolation). Encoding happens off the main actor.
+- **Saving:** `SaveService` resolves the folder (default `~/Pictures/Snippy`, created on demand),
+  renders the filename from the template (`FilenameTemplate`, tokens such as `%Y %m %d %H %M %S %t
+  %n`), avoids overwriting by appending ` 2`, ` 3`, …, and reports errors with actionable messages.
+  Filename templates are **free** in Snippy (paid in Shottr).
+
+---
+
+## 7. Preferences
+
+- Keys and defaults are declared once in `SnippyCore.PreferenceKey` / `PreferenceDefaults` and
+  registered with `UserDefaults.register(defaults:)` at launch.
+- SwiftUI settings views bind with `@AppStorage` using those keys; services read the same keys
+  through the typed `Preferences` accessor. This keeps one storage location and no sync code.
+- Secrets (future S3 credentials) go to the **Keychain**, never `UserDefaults`.
+
+---
+
+## 8. Concurrency model
+
+- App target: Swift 6 language mode with **MainActor default isolation**. UI, services and
+  coordinators run on the main actor.
+- Heavy work (encoding, scaling, future OCR and stitching) runs in `nonisolated` functions /
+  detached tasks on `Sendable` values (`CGImage` is immutable and sendable).
+- ScreenCaptureKit's async APIs are awaited from the main actor; they suspend without blocking.
+
+---
+
+## 9. Testing strategy
+
+| Layer | How |
+|---|---|
+| `SnippyCore` | XCTest via `swift test` in `Packages/SnippyKit`: geometry, KeyCombo formatting, filename templates, timecodes, encoders (round-trip decode, DPI metadata), scaling, preferences defaults |
+| Future model/render/stitch packages | Same, with image fixtures (golden images with tolerance) |
+| UI snapshots | Debug builds accept `--render-snapshots <dir>` (`App/SnapshotRenderer.swift`) and render Settings/onboarding offscreen in light and dark — no permissions needed, so it works in CI and automation |
+| App integration | `xcodebuild build`; manual and scripted workflow checks recorded in ROADMAP.md (permission flows, multi-display, Retina) |
+| UI tests | XCUITest target for Settings and editor flows once the editor exists (M3+). The capture overlay needs Screen Recording, so it is tested manually per release checklist |
+
+---
+
+## 10. Key decisions (ADR log)
+
+| # | Decision | Why | Reversibility |
+|---|---|---|---|
+| D1 | **Minimum macOS 14 Sonoma** | `SCScreenshotManager` (14.0) for one-shot capture; avoids deprecated/removed `CGWindowListCreateImage`; Observation, modern SwiftUI | Medium — raising later is easy, lowering is hard |
+| D2 | **Not sandboxed; Hardened Runtime on** | GitHub distribution doesn't need the sandbox; avoids security-scoped bookmark friction for the save folder and future integrations. GPL-3.0 is widely considered incompatible with Mac App Store terms anyway. Code avoids private APIs so sandboxing remains possible | Medium |
+| D3 | **AppKit lifecycle + SwiftUI views** | Precise control over panels, levels, Spaces and activation policy; SwiftUI for Settings and panels | Low cost to keep |
+| D4 | **No third-party dependencies (for now)** | Offline, reproducible builds; small attack surface. Hotkeys via Carbon; launch-at-login via `SMAppService`. Sparkle (MIT) is the one dependency we expect to add, in M6, for updates | Easy |
+| D5 | **Local Swift package for testable logic** | `swift test` runs fast without the app host; enforces the UI/logic boundary | Easy |
+| D6 | **Bundle identifier `xyz.elipseday.snippy`, product name `Snippy`** | Screen Recording grants are tied to the identifier + signature, so it is fixed before the first release | Hard after release |
+| D7 | **Signing configured via optional `Config/Local.xcconfig`** (git-ignored) | Contributors build ad-hoc signed with no Apple account; maintainers sign with their Developer ID locally/CI. Ad-hoc builds lose Screen Recording permission on every rebuild — documented in README | Easy |
+| D8 | **Frozen-screen overlay as the only area selector (M2)** | One good selector that handles Spaces and fullscreen apps, instead of Shottr's Advanced + Legacy pair | Medium |
+| D9 | **No hosted cloud** | Uploads (M5+) will be S3-compatible only; no Snippy servers, accounts or telemetry | — |

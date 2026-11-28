@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (SnippyKit)
+        run: swift test --package-path Packages/SnippyKit
+      - name: Build app (ad-hoc signed)
+        run: |
+          xcodebuild -project Snippy.xcodeproj -scheme Snippy -configuration Release \
+            -derivedDataPath build/DerivedData build | tail -20

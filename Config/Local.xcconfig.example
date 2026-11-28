@@ -1,0 +1,8 @@
+// Copy to Config/Local.xcconfig (git-ignored) to sign local builds with your own identity.
+// A stable signature keeps macOS Screen Recording permission across rebuilds.
+//
+// List identities: security find-identity -v -p codesigning
+// Your team ID is the certificate's OU field (not the ID in parentheses).
+
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = YOURTEAMID
