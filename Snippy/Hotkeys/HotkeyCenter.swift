@@ -8,26 +8,60 @@ import SnippyCore
 /// Actions that can be bound to a global hotkey. Only actions that actually work are listed;
 /// new ones are added as their features ship (see ROADMAP.md).
 enum HotkeyAction: String, CaseIterable, Identifiable {
+    // Order matters: it's the menu order, and the Carbon IDs derive from it (append new cases).
     case captureFullscreen
+    case captureArea
+    case repeatArea
+    case captureActiveWindow
+    case captureAnyWindow
+    case captureDelayed
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .captureFullscreen: "Capture fullscreen"
+        case .captureArea: "Capture area"
+        case .repeatArea: "Repeat last area"
+        case .captureActiveWindow: "Capture active window"
+        case .captureAnyWindow: "Capture any window"
+        case .captureDelayed: "Delayed capture"
+        }
+    }
+
+    /// Title-case label for menus.
+    var menuTitle: String {
+        switch self {
+        case .captureFullscreen: "Capture Fullscreen"
+        case .captureArea: "Capture Area"
+        case .repeatArea: "Repeat Last Area"
+        case .captureActiveWindow: "Capture Active Window"
+        case .captureAnyWindow: "Capture Any Window…"
+        case .captureDelayed: "Delayed Capture"
         }
     }
 
     var symbol: String {
         switch self {
         case .captureFullscreen: "display"
+        case .captureArea: "rectangle.dashed"
+        case .repeatArea: "arrow.clockwise.square"
+        case .captureActiveWindow: "macwindow"
+        case .captureAnyWindow: "macwindow.on.rectangle"
+        case .captureDelayed: "timer"
         }
     }
 
-    /// Factory default. Chosen not to collide with macOS's own ⇧⌘3 / ⇧⌘4 / ⇧⌘5.
+    /// Factory defaults. Chosen not to collide with macOS's own ⇧⌘3 / ⇧⌘4 / ⇧⌘5 (or their ⌃
+    /// clipboard variants): the extra ⌥ keeps the window and timer shortcuts distinct.
     var defaultCombo: KeyCombo? {
         switch self {
         case .captureFullscreen: KeyCombo(keyCode: KeyCodes.one, modifiers: [.command, .shift])
+        case .captureArea: KeyCombo(keyCode: KeyCodes.two, modifiers: [.command, .shift])
+        case .repeatArea: KeyCombo(keyCode: KeyCodes.two, modifiers: [.command, .shift, .option])
+        case .captureActiveWindow: KeyCombo(keyCode: KeyCodes.three, modifiers: [.command, .shift, .option])
+        case .captureAnyWindow: KeyCombo(keyCode: KeyCodes.four, modifiers: [.command, .shift, .option])
+        case .captureDelayed: KeyCombo(keyCode: KeyCodes.five, modifiers: [.command, .shift, .option])
         }
     }
 

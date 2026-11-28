@@ -21,7 +21,17 @@ final class PreferencesTests: XCTestCase {
 
     func testFactoryDefaults() {
         XCTAssertEqual(prefs.afterCaptureActions, [.show])
-        XCTAssertFalse(prefs.includePointer)
+        XCTAssertEqual(prefs.pointerMode, .never)
+        XCTAssertFalse(prefs.combineAllDisplays)
+        XCTAssertEqual(prefs.windowBackground, .wallpaper)
+        XCTAssertEqual(prefs.windowBackgroundColor, PreferenceDefaults.defaultWindowBackgroundColor)
+        XCTAssertEqual(prefs.captureDelaySeconds, 5)
+        XCTAssertFalse(prefs.areaShowsThumbnail)
+        XCTAssertEqual(prefs.thumbnailAutoHideSeconds, 10)
+        XCTAssertTrue(prefs.overlayShowsLens)
+        XCTAssertTrue(prefs.overlayShowsHints)
+        XCTAssertTrue(prefs.overlaySnapsToWindows)
+        XCTAssertNil(prefs.lastAreaRect)
         XCTAssertFalse(prefs.showInDock)
         XCTAssertTrue(prefs.showToasts)
         XCTAssertEqual(prefs.exportOptions, ExportOptions(format: .png, jpegQuality: 0.9, downscaleRetina: false))
@@ -46,6 +56,46 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(prefs.exportOptions.jpegQuality, 1)
         XCTAssertEqual(prefs.filenameTemplate.pattern, FilenameTemplate.defaultPattern)
         XCTAssertEqual(prefs.saveFolder, PreferenceDefaults.defaultSaveFolder)
+    }
+
+    func testInvalidCaptureValuesFallBack() {
+        defaults.set("sideways", forKey: PreferenceKey.pointerMode)
+        defaults.set("plaid", forKey: PreferenceKey.windowBackground)
+        defaults.set("#nope", forKey: PreferenceKey.windowBackgroundColor)
+        defaults.set(7, forKey: PreferenceKey.captureDelay)
+        defaults.set(42, forKey: PreferenceKey.thumbnailAutoHide)
+        defaults.set("garbage", forKey: PreferenceKey.lastAreaRect)
+        XCTAssertEqual(prefs.pointerMode, .never)
+        XCTAssertEqual(prefs.windowBackground, .wallpaper)
+        XCTAssertEqual(prefs.windowBackgroundColor, PreferenceDefaults.defaultWindowBackgroundColor)
+        XCTAssertEqual(prefs.captureDelaySeconds, CaptureDelay.defaultSeconds)
+        XCTAssertEqual(prefs.thumbnailAutoHideSeconds, ThumbnailAutoHide.defaultSeconds)
+        XCTAssertNil(prefs.lastAreaRect)
+    }
+
+    func testLastAreaRectPersists() {
+        let rect = CGRect(x: -200, y: 40, width: 640, height: 480)
+        prefs.lastAreaRect = rect
+        XCTAssertEqual(Preferences(defaults: defaults).lastAreaRect, rect)
+        prefs.lastAreaRect = nil
+        XCTAssertNil(prefs.lastAreaRect)
+    }
+
+    func testLegacyIncludePointerMigratesToAlways() {
+        let suite = "snippy.tests.migration.\(UUID().uuidString)"
+        let legacy = UserDefaults(suiteName: suite)!
+        defer { legacy.removePersistentDomain(forName: suite) }
+        legacy.set(true, forKey: PreferenceKey.includePointer)
+        let migrated = Preferences(defaults: legacy)
+        migrated.registerDefaults()
+        XCTAssertEqual(migrated.pointerMode, .always)
+    }
+
+    func testExplicitPointerModeWinsOverLegacyValue() {
+        defaults.set(true, forKey: PreferenceKey.includePointer)
+        defaults.set(PointerMode.automatic.rawValue, forKey: PreferenceKey.pointerMode)
+        prefs.registerDefaults()
+        XCTAssertEqual(prefs.pointerMode, .automatic)
     }
 
     func testTildeFolderIsExpanded() {

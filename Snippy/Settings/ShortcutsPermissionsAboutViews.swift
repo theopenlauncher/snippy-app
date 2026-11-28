@@ -8,7 +8,7 @@ struct ShortcutsSettingsView: View {
     let hotkeys: HotkeyCenter
 
     var body: some View {
-        SettingsPane(height: 300) {
+        SettingsPane(height: 470) {
             Section("Global shortcuts") {
                 ForEach(HotkeyAction.allCases) { action in
                     LabeledContent {
@@ -17,7 +17,7 @@ struct ShortcutsSettingsView: View {
                         Label(action.title, systemImage: action.symbol)
                     }
                 }
-                HelpText("More capture shortcuts appear here as each capture mode ships.")
+                HelpText("Shortcuts work from any app. They're also shown in the menu-bar menu.")
             }
 
             Section("Using ⇧⌘3, ⇧⌘4 or ⇧⌘5") {

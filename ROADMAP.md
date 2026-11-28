@@ -18,7 +18,7 @@ A feature is only ✅ when its underlying behaviour works, not when its UI exist
 | # | Milestone | Goal | Status |
 |---|---|---|---|
 | M1 | Foundation | Project, lifecycle, architecture, design system, menu bar, permissions, fullscreen capture → copy/save/view | 🟡 implemented; on-screen verification pending |
-| M2 | Capture experience | Frozen multi-display area overlay, window capture + backgrounds, repeat/delayed capture, all capture hotkeys, thumbnail | ⬜ |
+| M2 | Capture experience | Frozen multi-display area overlay, window capture + backgrounds, repeat/delayed capture, all capture hotkeys, thumbnail | 🟡 implemented; on-screen verification pending |
 | M3 | Annotation engine | Editor canvas (zoom/pan/select/crop), all annotation tools, properties panel, undo/redo, export of annotated images | ⬜ |
 | M4 | Advanced features | OCR & QR (editor + instant), scrolling capture (auto + manual), measurement, colour inspector, smart selection, resize/rotate, backdrop | ⬜ |
 | M5 | Application experience | History (editable restore + browser), pin windows, URL scheme & App Intents, Esc actions, uploads (S3), remaining parity items | ⬜ |
@@ -81,21 +81,30 @@ Run with a stable signature (see README → Signing), ideally from `/Application
 
 ## M2 — Capture experience
 
+Verification so far: `swift test` (91 tests pass — selection maths, square constraint, nudging,
+window snapping and picking, point ↔ pixel conversion and stitching across mixed-scale displays,
+window backgrounds, new preferences and the legacy pointer-setting migration) and a Debug
+`xcodebuild` with zero warnings. **Not yet verified on screen:** everything that needs Screen
+Recording and real displays — run [docs/MULTI_MONITOR_TEST_CHECKLIST.md](docs/MULTI_MONITOR_TEST_CHECKLIST.md)
+before marking these ✅.
+
 | Item | Feature | Notes |
 |---|---|---|
-| ⬜ Frozen area overlay on every display (per-screen non-activating panels, `.fullScreenAuxiliary`) | A2, A11 | Captures all displays at hotkey time, crops from the frozen image |
-| ⬜ Marquee with live size badge, Shift = square, Esc cancels | A2 | |
-| ⬜ Magnifier lens (L), hold Z 10× zoom, arrow/WASD nudge, hold ⌘ precision | A2 | |
-| ⬜ Key-hint bar in the overlay | UI-RESEARCH §9.4 | Snippy improvement |
-| ⬜ Space → window picking within the overlay; snap to window frames | A2, A5 | |
-| ⬜ Active-window and any-window capture | A5 | `desktopIndependentWindow` filter |
-| ⬜ Window background: Wallpaper / Transparent / Solid colour / Trim shadow | A5 | |
-| ⬜ Repeat last area | A4 | |
-| ⬜ Delayed capture (3 s / 5 s / 10 s, countdown HUD) | A8 | |
-| ⬜ Capture all displays (stitched) option | A11 | Snippy improvement |
-| ⬜ Include pointer: always / never / auto | I6 hidden setting | |
-| ⬜ Preview thumbnail after area capture (actions + auto-hide options) | B2 | |
-| ⬜ Hotkeys for every capture mode | I4 | |
+| 🟡 Frozen area overlay on every display (per-screen non-activating panels, `.fullScreenAuxiliary`) | A2, A11 | All displays captured in parallel at hotkey time; the result is cropped (and stitched across displays at the highest scale) from the frozen images. Closes if displays change mid-selection |
+| 🟡 Marquee with live size badge, Shift = square, Esc cancels | A2 | Esc and right-click open nothing. A click without a drag starts over |
+| 🟡 Magnifier lens (L), hold Z 10× zoom, arrow/WASD nudge, hold ⌘ precision | A2 | Lens choice is remembered. Nudge moves one physical pixel (⇧ = 10). ⌘ moves the pointer at ¼ speed and turns off snapping |
+| 🟡 Key-hint bar in the overlay | UI-RESEARCH §9.4 | Snippy improvement; moves out of the way, can be turned off |
+| 🟡 Space → window picking within the overlay; snap to window frames | A2, A5 | Snapping can be turned off in Settings → Capture |
+| 🟡 Active-window and any-window capture | A5 | `desktopIndependentWindow` filter, so covered windows are captured whole. No active window → toast + window picking |
+| 🟡 Window background: Wallpaper / Transparent / Solid colour / Trim shadow | A5 | Settings → Capture → Window capture. Wallpaper falls back to the solid colour if the desktop picture can't be read |
+| 🟡 Repeat last area | A4 | Stored across relaunches; falls back to the overlay when there's no stored area or its display is gone |
+| 🟡 Delayed capture (3 s / 5 s / 10 s, countdown HUD) | A8 | Countdown, then the frozen overlay (so menus/hover states are frozen too). Click the HUD or press the shortcut again to cancel |
+| 🟡 Capture all displays (stitched) option | A11 | Snippy improvement: Settings → Capture → Fullscreen |
+| 🟡 Include pointer: always / never / auto | I6 hidden setting | Automatic = only in delayed captures. M1's on/off setting migrates to Always/Never |
+| 🟡 Preview thumbnail after area capture (actions + auto-hide options) | B2 | Copy, Save, Open, Close, click to open, drag-out as a file; hides after 5/10/30 s or never; hover pauses |
+| 🟡 Hotkeys for every capture mode | I4 | Area ⇧⌘2, Repeat ⌥⇧⌘2, Active window ⌥⇧⌘3, Any window ⌥⇧⌘4, Delayed ⌥⇧⌘5; all in Settings → Shortcuts, the menu-bar menu and File menu |
+| ✅ Unit tests for selection logic and mixed-display conversions | — | `SelectionTests`, `DisplayLayoutTests`, `CaptureOptionsTests`, `PreferencesTests` |
+| ✅ Written multi-monitor test checklist | M6 prep | [docs/MULTI_MONITOR_TEST_CHECKLIST.md](docs/MULTI_MONITOR_TEST_CHECKLIST.md) |
 | ⛔ Legacy selector | A3 | One selector that handles Spaces/fullscreen (ARCHITECTURE D8) |
 
 ## M3 — Annotation engine

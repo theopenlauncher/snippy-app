@@ -75,7 +75,11 @@ final class MainMenuController: NSObject {
 
     private func fileMenu() -> NSMenu {
         let menu = NSMenu(title: "File")
-        menu.addItem(item("Capture Fullscreen", #selector(captureFullscreen), target: self))
+        for action in HotkeyAction.allCases {
+            let entry = item(action.menuTitle, #selector(runCaptureAction(_:)), target: self)
+            entry.representedObject = action.rawValue
+            menu.addItem(entry)
+        }
         menu.addItem(.separator())
         menu.addItem(item("Copy Image", #selector(CaptureDocumentActions.copyImage(_:)), "c", [.command, .shift]))
         menu.addItem(item("Save Image", #selector(CaptureDocumentActions.saveImage(_:)), "s"))
@@ -131,5 +135,8 @@ final class MainMenuController: NSObject {
     @objc private func showSettings() { environment.showSettings() }
     @objc private func showShortcuts() { environment.showSettings(tab: .shortcuts) }
     @objc private func showOnboarding() { environment.showOnboarding() }
-    @objc private func captureFullscreen() { environment.perform(.captureFullscreen) }
+    @objc private func runCaptureAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let action = HotkeyAction(rawValue: raw) else { return }
+        environment.perform(action)
+    }
 }

@@ -57,7 +57,12 @@ final class AppEnvironment {
 
     func perform(_ action: HotkeyAction) {
         switch action {
-        case .captureFullscreen: captureCoordinator.capture(.fullscreen)
+        case .captureFullscreen: captureCoordinator.perform(.fullscreen)
+        case .captureArea: captureCoordinator.perform(.area)
+        case .repeatArea: captureCoordinator.perform(.repeatArea)
+        case .captureActiveWindow: captureCoordinator.perform(.activeWindow)
+        case .captureAnyWindow: captureCoordinator.perform(.anyWindow)
+        case .captureDelayed: captureCoordinator.perform(.delayed(seconds: preferences.captureDelaySeconds))
         }
     }
 

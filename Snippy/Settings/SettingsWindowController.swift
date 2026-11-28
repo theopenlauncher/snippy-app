@@ -89,12 +89,20 @@ final class SettingsWindowController: NSWindowController {
 /// Common frame for every settings pane so the window keeps a consistent width.
 struct SettingsPane<Content: View>: View {
     let height: CGFloat
+    /// Long panes scroll instead of making the window taller than small screens.
+    var scrollable = false
     @ViewBuilder let content: Content
+
+    init(height: CGFloat, scrollable: Bool = false, @ViewBuilder content: () -> Content) {
+        self.height = height
+        self.scrollable = scrollable
+        self.content = content()
+    }
 
     var body: some View {
         Form { content }
             .formStyle(.grouped)
-            .scrollDisabled(true)
+            .scrollDisabled(!scrollable)
             .frame(width: 560, height: height)
     }
 }
