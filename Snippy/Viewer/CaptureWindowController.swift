@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Milestone 1 capture window: view, zoom, copy and save a capture. Milestone 3 replaces it with
+// the full editor (selection, crop, annotations); see ROADMAP.md.
+
+import AppKit
+import SnippyCore
+import SnippyDesign
+import SwiftUI
+
+final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, CaptureDocumentActions {
+
+    var onClose: (() -> Void)?
+
+    private let capture: CapturedImage
+    private unowned let environment: AppEnvironment
+    private let scrollView = NSScrollView()
+    private let imageView: PixelImageView
+    private let readouts = ReadoutModel()
+
+    private static let minMagnification: CGFloat = 0.05
+    private static let maxMagnification: CGFloat = 32
+
+    init(capture: CapturedImage, environment: AppEnvironment) {
+        self.capture = capture
+        self.environment = environment
+        imageView = PixelImageView(image: capture.image, pointSize: capture.pointSize)
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: true)
+        window.title = "Screenshot"
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 480, height: 320)
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.tabbingMode = .disallowed
+        super.init(window: window)
+        window.delegate = self
+
+        configureScrollView()
+        configureToolbar()
+        readouts.size = "\(Int(capture.pixelSize.width))×\(Int(capture.pixelSize.height)) px"
+        readouts.sizeDetail = capture.scale > 1
+            ? "\(Int(capture.pointSize.width))×\(Int(capture.pointSize.height)) pt · @\(Int(capture.scale))x"
+            : "Image size"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    // MARK: - Setup
+
+    private func configureScrollView() {
+        scrollView.contentView = CenteringClipView()
+        scrollView.documentView = imageView
+        scrollView.hasHorizontalScroller = true
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.allowsMagnification = true
+        scrollView.minMagnification = Self.minMagnification
+        scrollView.maxMagnification = Self.maxMagnification
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = SnippyColor.canvasBackgroundNS
+        scrollView.automaticallyAdjustsContentInsets = true
+        scrollView.setAccessibilityLabel("Screenshot")
+        window?.contentView = scrollView
+
+        NotificationCenter.default.addObserver(self, selector: #selector(magnificationChanged),
+                                               name: NSScrollView.didEndLiveMagnifyNotification, object: scrollView)
+    }
+
+    private func configureToolbar() {
+        let toolbar = NSToolbar(identifier: "SnippyCaptureToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window?.toolbar = toolbar
+        window?.toolbarStyle = .unified
+    }
+
+    // MARK: - Presentation
+
+    func present() {
+        guard let window else { return }
+        // Size the window to the image (up to 85 % of the screen the capture came from) and open
+        // it on that screen (FEATURES A11).
+        let screen = NSScreen.screens.first { $0.displayID == capture.displayID } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let toolbarAllowance: CGFloat = 60
+        let maxContent = NSSize(width: visible.width * 0.85, height: visible.height * 0.85 - toolbarAllowance)
+        let fit = min(1, maxContent.width / capture.pointSize.width, maxContent.height / capture.pointSize.height)
+        let contentSize = NSSize(width: max(window.minSize.width, capture.pointSize.width * fit),
+                                 height: max(window.minSize.height, capture.pointSize.height * fit + toolbarAllowance))
+        window.setContentSize(contentSize)
+        window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2, y: visible.midY - window.frame.height / 2))
+        environment.activationPolicy.present(window)
+        zoomToFit(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self)
+        onClose?()
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+
+    // MARK: - CaptureDocumentActions
+
+    @objc func copyImage(_ sender: Any?) {
+        Task {
+            if await environment.clipboard.copy(capture) {
+                environment.pulseStatusItem()
+                environment.toasts.show(ToastContent(symbol: "doc.on.doc", title: "Screenshot copied"))
+            }
+        }
+    }
+
+    /// ⌘C in the capture window copies the image.
+    @objc func copy(_ sender: Any?) { copyImage(sender) }
+
+    @objc func saveImage(_ sender: Any?) {
+        Task {
+            do {
+                let url = try await environment.saveService.save(capture)
+                environment.pulseStatusItem()
+                environment.toasts.show(ToastContent(symbol: "square.and.arrow.down", title: "Screenshot saved",
+                                                     detail: SaveService.displayPath(url), actionTitle: "Show in Finder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            } catch {
+                presentSaveError(error)
+            }
+        }
+    }
+
+    @objc func saveImageAs(_ sender: Any?) {
+        Task {
+            do {
+                if let url = try await environment.saveService.saveAs(capture, from: window) {
+                    environment.pulseStatusItem()
+                    environment.toasts.show(ToastContent(symbol: "square.and.arrow.down", title: "Screenshot saved",
+                                                         detail: SaveService.displayPath(url)))
+                }
+            } catch {
+                presentSaveError(error)
+            }
+        }
+    }
+
+    @objc func zoomIn(_ sender: Any?) { setMagnification(scrollView.magnification * 1.25) }
+    @objc func zoomOut(_ sender: Any?) { setMagnification(scrollView.magnification / 1.25) }
+    @objc func zoomToActualSize(_ sender: Any?) { setMagnification(1) }
+
+    @objc func zoomToFit(_ sender: Any?) {
+        scrollView.layoutSubtreeIfNeeded()
+        // contentSize is the clip view's frame in window points, independent of magnification.
+        let viewport = scrollView.contentSize
+        let fit = min(viewport.width / capture.pointSize.width, viewport.height / capture.pointSize.height)
+        setMagnification(min(1, fit))
+    }
+
+    private func setMagnification(_ value: CGFloat) {
+        let clamped = min(max(value, Self.minMagnification), Self.maxMagnification)
+        let center = NSPoint(x: scrollView.contentView.bounds.midX, y: scrollView.contentView.bounds.midY)
+        scrollView.setMagnification(clamped, centeredAt: center)
+        magnificationChanged()
+    }
+
+    @objc private func magnificationChanged() {
+        let magnification = scrollView.magnification
+        readouts.zoom = "\(Int((magnification * 100).rounded()))%"
+        imageView.usesNearestNeighbor = magnification * capture.scale >= 2
+    }
+
+    private func presentSaveError(_ error: Error) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Couldn't save the screenshot"
+        alert.informativeText = error.localizedDescription
+        alert.beginSheetModal(for: window)
+    }
+
+    // MARK: - NSToolbarDelegate
+
+    private enum Item {
+        static let copy = NSToolbarItem.Identifier("copy")
+        static let save = NSToolbarItem.Identifier("save")
+        static let readouts = NSToolbarItem.Identifier("readouts")
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Item.copy, Item.save, .flexibleSpace, Item.readouts]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch identifier {
+        case Item.copy:
+            return button(identifier, label: "Copy", symbol: "doc.on.doc", tooltip: "Copy image (⌘C)", action: #selector(copyImage(_:)))
+        case Item.save:
+            let item = NSMenuToolbarItem(itemIdentifier: identifier)
+            item.label = "Save"
+            item.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "Save")
+            item.toolTip = "Save to your screenshots folder (⌘S). Click the arrow for Save As."
+            item.target = self
+            item.action = #selector(saveImage(_:))
+            item.showsIndicator = true
+            let menu = NSMenu()
+            let saveAs = NSMenuItem(title: "Save As…", action: #selector(saveImageAs(_:)), keyEquivalent: "")
+            saveAs.target = self
+            menu.addItem(saveAs)
+            item.menu = menu
+            return item
+        case Item.readouts:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = NSHostingView(rootView: ReadoutsBar(model: readouts))
+            item.label = "Info"
+            return item
+        default:
+            return nil
+        }
+    }
+
+    private func button(_ id: NSToolbarItem.Identifier, label: String, symbol: String, tooltip: String, action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.toolTip = tooltip
+        item.target = self
+        item.action = action
+        item.isBordered = true
+        return item
+    }
+}
+
+// MARK: - Readouts
+
+@Observable
+private final class ReadoutModel {
+    var size = ""
+    var sizeDetail = ""
+    var zoom = "100%"
+}
+
+private struct ReadoutsBar: View {
+    let model: ReadoutModel
+
+    var body: some View {
+        HStack(spacing: SnippySpacing.l) {
+            ReadoutView(value: model.size, caption: model.sizeDetail)
+            Divider().frame(height: 24)
+            ReadoutView(value: model.zoom, caption: "Zoom")
+        }
+        .padding(.horizontal, SnippySpacing.s)
+        .fixedSize()
+    }
+}
+
+// MARK: - Canvas views
+
+/// Draws a `CGImage` at its point size, switching to nearest-neighbour sampling when zoomed in
+/// far enough that individual pixels should stay crisp.
+final class PixelImageView: NSView {
+
+    private let image: CGImage
+
+    var usesNearestNeighbor = false {
+        didSet {
+            guard usesNearestNeighbor != oldValue else { return }
+            layer?.magnificationFilter = usesNearestNeighbor ? .nearest : .linear
+            needsDisplay = true
+        }
+    }
+
+    init(image: CGImage, pointSize: CGSize) {
+        self.image = image
+        super.init(frame: NSRect(origin: .zero, size: pointSize))
+        wantsLayer = true
+        layer?.contents = image
+        layer?.contentsGravity = .resize
+        layer?.magnificationFilter = .linear
+        layer?.minificationFilter = .trilinear
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Captured screenshot, \(image.width) by \(image.height) pixels")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var isOpaque: Bool { false }
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.contents = image
+    }
+}
+
+/// Keeps the document centred when it is smaller than the visible area.
+final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        guard let documentView else { return rect }
+        let frame = documentView.frame
+        if rect.width > frame.width {
+            rect.origin.x = (frame.width - rect.width) / 2
+        }
+        if rect.height > frame.height {
+            rect.origin.y = (frame.height - rect.height) / 2
+        }
+        return rect
+    }
+}

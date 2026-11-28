@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import SnippyDesign
+import SwiftUI
+
+/// Live permission status with fix-it actions. Shared by onboarding and Settings → Permissions.
+struct PermissionsPanel: View {
+
+    let permissions: PermissionsService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SnippySpacing.l) {
+            screenRecordingRow
+            if !permissions.isInstalledInApplicationsFolder {
+                Divider()
+                locationWarning
+            }
+        }
+        .onAppear { permissions.beginPolling() }
+        .onDisappear { permissions.endPolling() }
+    }
+
+    private var screenRecordingRow: some View {
+        VStack(alignment: .leading, spacing: SnippySpacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Screen Recording", systemImage: "rectangle.dashed.badge.record")
+                    .font(SnippyFont.headline)
+                Spacer()
+                if permissions.screenRecordingGranted {
+                    StatusBadge(.good, "Allowed")
+                } else {
+                    StatusBadge(.bad, "Not allowed")
+                }
+            }
+            HelpText("Required. Snippy uses it to capture what's on your screen. Screenshots stay on your Mac.")
+
+            if !permissions.screenRecordingGranted {
+                HStack(spacing: SnippySpacing.s) {
+                    Button(permissions.screenRecordingRequested ? "Open System Settings" : "Allow Screen Recording…") {
+                        if permissions.screenRecordingRequested {
+                            SystemSettingsLink.screenRecording.open()
+                        } else {
+                            permissions.requestScreenRecording()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Relaunch Snippy") { SingleInstance.relaunch() }
+                        .help("macOS often applies a new Screen Recording permission only after the app restarts.")
+                }
+                HelpText(permissions.screenRecordingRequested
+                         ? "Turn on Snippy in System Settings → Privacy & Security → Screen & System Audio Recording. If it's already on, relaunch Snippy to apply it."
+                         : "macOS will ask you to confirm in System Settings. You may need to relaunch Snippy afterwards.")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var locationWarning: some View {
+        VStack(alignment: .leading, spacing: SnippySpacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("App location", systemImage: "folder")
+                    .font(SnippyFont.headline)
+                Spacer()
+                StatusBadge(.attention, "Not in Applications")
+            }
+            HelpText("Snippy is running from \(permissions.appLocationDescription). macOS ties permissions and login items to this copy. Move Snippy to your Applications folder and open it from there so permissions don't reset.")
+        }
+    }
+}
