@@ -48,8 +48,18 @@ final class ActivationPolicyController {
     }
 
     /// Brings Snippy to the front, e.g. before showing a window from the menu bar or a hotkey.
+    ///
+    /// Since macOS 14, `NSApp.activate()` is *cooperative*: only a request, which the system
+    /// turns down while another app is active and hasn't yielded. That is always the case after a
+    /// capture: it was started by a global hotkey or the menu bar, and the selection overlay never
+    /// activates Snippy (D10). So the request was refused and the capture window opened without
+    /// focus, behind the app that had just been captured. Snippy only calls this in direct response
+    /// to the user, so when the polite request fails it takes focus.
     func activate() {
         NSApp.activate()
+        if !NSApp.isActive {
+            (NSApp as LegacyActivating).activate(ignoringOtherApps: true)
+        }
     }
 
     /// Tracks, shows and focuses a window.
@@ -58,5 +68,24 @@ final class ActivationPolicyController {
         activate()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        // `track` may have just switched Snippy from `.accessory` to `.regular`, and the window
+        // server often ignores activation in that same turn of the run loop. Check again on the
+        // next one and take focus if it didn't stick.
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.isVisible else { return }
+            guard !NSApp.isActive || !window.isKeyWindow else { return }
+            (NSApp as LegacyActivating).activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 }
+
+/// `activate(ignoringOtherApps:)` is deprecated since macOS 14 in favour of cooperative
+/// activation, but it is still the only way for a menu-bar app to take focus from the frontmost
+/// app when the user asked for a Snippy window. Calling it through this protocol keeps the
+/// deliberate use from showing up as a build warning.
+private protocol LegacyActivating {
+    func activate(ignoringOtherApps flag: Bool)
+}
+
+extension NSApplication: LegacyActivating {}
