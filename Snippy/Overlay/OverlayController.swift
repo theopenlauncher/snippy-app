@@ -65,7 +65,7 @@ final class OverlayController {
         }
         panels.forEach { $0.orderFrontRegardless() }
         keyPanel(for: pointer)?.makeKey()
-        NSCursor.crosshair.set()
+        OverlayCursor.show()
 
         // The frozen images no longer match the screens if displays change mid-selection.
         screenObserver = NotificationCenter.default.addObserver(
@@ -82,7 +82,7 @@ final class OverlayController {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
-        NSCursor.arrow.set()
+        OverlayCursor.restore()
         // Let the panels disappear before anything else (like a window capture) runs.
         DispatchQueue.main.async { completion(result) }
     }
