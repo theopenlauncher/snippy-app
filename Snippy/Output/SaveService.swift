@@ -83,9 +83,28 @@ final class SaveService {
             throw SaveError.encoding(error)
         }
         do {
-            try data.write(to: url, options: allowOverwrite ? [.atomic] : [.atomic, .withoutOverwriting])
+            if allowOverwrite {
+                try data.write(to: url, options: .atomic)
+            } else {
+                try Self.writeAtomicallyWithoutOverwriting(data, to: url)
+            }
         } catch {
             throw SaveError.writeFailed(url, error)
+        }
+    }
+
+    /// Foundation traps if `.atomic` and `.withoutOverwriting` are combined, so get both by writing
+    /// a hidden temporary file next to the destination and moving it into place. `moveItem` fails
+    /// rather than replacing an existing file.
+    private static func writeAtomicallyWithoutOverwriting(_ data: Data, to url: URL) throws {
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        try data.write(to: temporary, options: .withoutOverwriting)
+        do {
+            try FileManager.default.moveItem(at: temporary, to: url)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
         }
     }
 

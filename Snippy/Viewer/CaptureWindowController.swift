@@ -114,6 +114,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             if await environment.clipboard.copy(capture) {
                 environment.pulseStatusItem()
                 environment.toasts.show(ToastContent(symbol: "doc.on.doc", title: "Screenshot copied"))
+                close() // the capture is on the clipboard; the window has done its job
             }
         }
     }
@@ -130,6 +131,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
                                                      detail: SaveService.displayPath(url), actionTitle: "Show in Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
+                close()
             } catch {
                 presentSaveError(error)
             }
@@ -143,6 +145,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
                     environment.pulseStatusItem()
                     environment.toasts.show(ToastContent(symbol: "square.and.arrow.down", title: "Screenshot saved",
                                                          detail: SaveService.displayPath(url)))
+                    close()
                 }
             } catch {
                 presentSaveError(error)
