@@ -16,8 +16,13 @@ enum OverlayCursor {
     /// Whether an overlay is up; stops late re-sets from landing after it has closed.
     private static var isActive = false
 
-    /// How big the cross is relative to the system one, which feels oversized for precise selection.
-    private static let scale: CGFloat = 0.7
+    /// How big the cross is relative to the system one, which feels oversized next to the arrow.
+    ///
+    /// Don't multiply in the user's *Pointer size* (Accessibility → Display, stored as
+    /// `com.apple.universalaccess` `mouseDriverCursorSize`): the window server already enlarges every
+    /// cursor — custom ones included — by that factor, so this cross tracks the user's setting on
+    /// its own. Scaling by it here as well would apply it twice.
+    private static let scale: CGFloat = 0.85
 
     /// The system "cross" cursor, scaled down. Drawn lazily from the original image so every
     /// resolution (1×/2×) of the system artwork stays crisp.
