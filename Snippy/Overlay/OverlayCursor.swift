@@ -16,17 +16,29 @@ enum OverlayCursor {
     /// Whether an overlay is up; stops late re-sets from landing after it has closed.
     private static var isActive = false
 
-    /// How big the cross is relative to the system one, which feels oversized next to the arrow.
-    ///
-    /// Don't multiply in the user's *Pointer size* (Accessibility → Display, stored as
-    /// `com.apple.universalaccess` `mouseDriverCursorSize`): the window server already enlarges every
-    /// cursor — custom ones included — by that factor, so this cross tracks the user's setting on
-    /// its own. Scaling by it here as well would apply it twice.
-    private static let scale: CGFloat = 0.85
+    /// Size of the cross relative to the system one, at a Pointer size of 1×. The final scale is
+    /// this times the user's Pointer size; tuned so the cross is 85% of the system cross at 1.5×.
+    private static let baseScale: CGFloat = 0.57
 
-    /// The system "cross" cursor, scaled down. Drawn lazily from the original image so every
-    /// resolution (1×/2×) of the system artwork stays crisp.
-    static let crosshair: NSCursor = {
+    /// The user's *Pointer size* (System Settings → Accessibility → Display), 1–4; 1 if unset.
+    private static var userPointerSize: CGFloat {
+        let value = UserDefaults(suiteName: "com.apple.universalaccess")?.double(forKey: "mouseDriverCursorSize") ?? 0
+        return value > 0 ? CGFloat(min(max(value, 1), 4)) : 1
+    }
+
+    private static var cached: (pointerSize: CGFloat, cursor: NSCursor)?
+
+    /// The system "cross" cursor, sized to the user's Pointer size. Rebuilt only when that setting
+    /// changes. Drawn from the original image so every resolution of the system artwork stays crisp.
+    static var crosshair: NSCursor {
+        let pointerSize = userPointerSize
+        if let cached, cached.pointerSize == pointerSize { return cached.cursor }
+        let cursor = makeCrosshair(scale: baseScale * pointerSize)
+        cached = (pointerSize, cursor)
+        return cursor
+    }
+
+    private static func makeCrosshair(scale: CGFloat) -> NSCursor {
         let system = NSCursor.crosshair
         let original = system.image
         let size = NSSize(width: (original.size.width * scale).rounded(),
@@ -38,13 +50,18 @@ enum OverlayCursor {
         let hotSpot = NSPoint(x: system.hotSpot.x * size.width / original.size.width,
                               y: system.hotSpot.y * size.height / original.size.height)
         return NSCursor(image: image, hotSpot: hotSpot)
-    }()
+    }
+
+    /// The cursor for the current overlay session; the setting is read once per session, not on
+    /// every mouse move.
+    private static var sessionCursor = NSCursor.crosshair
 
     /// Shows the overlay cursor, even though Snippy is a background app.
     static func show() {
         allowBackgroundCursorChanges()
         isActive = true
-        crosshair.set()
+        sessionCursor = crosshair
+        sessionCursor.set()
         // The frontmost app can push its own cursor back while our panels are ordering in;
         // assert ours again once that has settled.
         DispatchQueue.main.async { reassert() }
@@ -54,7 +71,7 @@ enum OverlayCursor {
     /// Re-applies the cursor; called on every overlay event so it can't drift back to the arrow.
     static func reassert() {
         guard isActive else { return }
-        crosshair.set()
+        sessionCursor.set()
     }
 
     /// Restores the system arrow when the overlay closes.
