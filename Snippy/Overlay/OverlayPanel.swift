@@ -96,7 +96,7 @@ final class OverlayCanvasView: NSView {
                                        owner: self))
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+    override func cursorUpdate(with event: NSEvent) { OverlayCursor.reassert() }
 
     // MARK: - Coordinates
 
@@ -117,19 +117,21 @@ final class OverlayCanvasView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         guard let controller else { return }
-        NSCursor.crosshair.set()
+        OverlayCursor.reassert()
         controller.mouseMoved(to: global(event), delta: CGVector(dx: event.deltaX, dy: -event.deltaY),
                               modifiers: event.modifierFlags)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let controller else { return }
+        OverlayCursor.reassert()
         controller.mouseMoved(to: global(event), delta: CGVector(dx: event.deltaX, dy: -event.deltaY),
                               modifiers: event.modifierFlags)
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let controller else { return }
+        OverlayCursor.reassert()
         controller.mouseDown(at: global(event), modifiers: event.modifierFlags, clickCount: event.clickCount)
     }
 
@@ -149,7 +151,10 @@ final class OverlayCanvasView: NSView {
 
     override func keyUp(with event: NSEvent) { controller?.keyUp(keyCode: event.keyCode) }
 
-    override func flagsChanged(with event: NSEvent) { controller?.flagsChanged(event.modifierFlags) }
+    override func flagsChanged(with event: NSEvent) {
+        OverlayCursor.reassert()
+        controller?.flagsChanged(event.modifierFlags)
+    }
 
     // Swallow ⌘-key equivalents (⌘Q, ⌘W…) so they don't reach the main menu mid-selection.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
