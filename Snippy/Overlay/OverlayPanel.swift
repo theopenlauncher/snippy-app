@@ -34,7 +34,8 @@ final class OverlayPanel: NSPanel {
         acceptsMouseMovedEvents = true
         animationBehavior = .none
         becomesKeyOnlyIfNeeded = false
-        isFloatingPanel = true
+        // Don't set `isFloatingPanel`: its setter resets `level` to `.floating`, which sits below
+        // the menu bar and Dock, so they would draw over the overlay (and hide the hint bar).
         setAccessibilityLabel("Screenshot selection")
 
         let container = NSView(frame: canvas.frame)
