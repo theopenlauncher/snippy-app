@@ -72,7 +72,8 @@ final class ScreenCaptureService {
         let tasks = jobs.map { target, display in
             Task { () throws -> DisplaySnapshot in
                 let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
-                let configuration = Self.configuration(pixels: target.pixelSize, includePointer: includePointer)
+                let configuration = Self.configuration(pixels: target.pixelSize, displayID: target.id,
+                                                         includePointer: includePointer)
                 let image = try await Self.captureImage(filter: filter, configuration: configuration)
                 return DisplaySnapshot(display: target, image: image)
             }
@@ -158,6 +159,9 @@ final class ScreenCaptureService {
         let contentSize = background.keepsShadow ? filter.contentRect.size : scWindow.frame.size
         configuration.width = max(Int((contentSize.width * scale).rounded()), 1)
         configuration.height = max(Int((contentSize.height * scale).rounded()), 1)
+        if let displayID = Self.currentLayout().dominantDisplay(for: window.frame)?.id {
+            Self.applyColorSpace(of: displayID, to: configuration)
+        }
 
         let image: CGImage
         do {
@@ -214,8 +218,10 @@ final class ScreenCaptureService {
         return content.windows.filter { $0.owningApplication?.processID == ownPID }
     }
 
-    private static func configuration(pixels: (width: Int, height: Int), includePointer: Bool) -> SCStreamConfiguration {
+    private static func configuration(pixels: (width: Int, height: Int), displayID: UInt32,
+                                      includePointer: Bool) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
+        applyColorSpace(of: displayID, to: configuration)
         configuration.width = pixels.width
         configuration.height = pixels.height
         configuration.scalesToFit = false
@@ -223,6 +229,15 @@ final class ScreenCaptureService {
         configuration.captureResolution = .best
         configuration.ignoreShadowsDisplay = false
         return configuration
+    }
+
+    /// Captures in the display's own gamut. Without this, colours on a wide-gamut (P3) display
+    /// can be squeezed into sRGB and look duller than on screen.
+    private static func applyColorSpace(of displayID: UInt32, to configuration: SCStreamConfiguration) {
+        // ScreenCaptureKit only accepts a few named spaces, so map the display's ICC profile onto
+        // the closest one rather than passing its (usually unnamed) profile through.
+        let wideGamut = CGDisplayCopyColorSpace(displayID).isWideGamutRGB
+        configuration.colorSpaceName = wideGamut ? CGColorSpace.displayP3 : CGColorSpace.sRGB
     }
 }
 

@@ -164,6 +164,7 @@ private final class ThumbnailView: NSView, NSDraggingSource {
     var onDragEnded: ((Bool) -> Void)?
 
     private let image: CGImage
+    private let imageView = PassthroughView()
     private let controls = NSStackView()
     private let closeButton: NSButton
     private var mouseDownPoint: CGPoint?
@@ -177,15 +178,21 @@ private final class ThumbnailView: NSView, NSDraggingSource {
         layer?.cornerRadius = SnippyRadius.panel
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.backgroundColor = SnippyColor.canvasBackgroundNS.cgColor
         layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
         layer?.borderWidth = 1
 
-        let imageLayer = CALayer()
-        imageLayer.frame = bounds
-        imageLayer.contents = image
-        imageLayer.contentsGravity = .resizeAspect
-        layer?.addSublayer(imageLayer)
+        let checkerboard = CheckerboardView(frame: bounds)
+        checkerboard.tileSize = 6
+        checkerboard.autoresizingMask = [.width, .height]
+        addSubview(checkerboard)
+
+        imageView.frame = bounds
+        imageView.autoresizingMask = [.width, .height]
+        imageView.wantsLayer = true
+        imageView.layer?.contents = image
+        imageView.layer?.contentsGravity = .resizeAspect
+        imageView.layer?.minificationFilter = .trilinear
+        addSubview(imageView)
 
         controls.orientation = .horizontal
         controls.spacing = SnippySpacing.xs
@@ -222,6 +229,30 @@ private final class ThumbnailView: NSView, NSDraggingSource {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Swaps the full-size image for one resampled to the thumbnail's exact on-screen pixels, so
+    /// it looks sharp rather than jagged. Redone if the panel moves to a screen of another scale.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        refreshPreview()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshPreview()
+    }
+
+    private func refreshPreview() {
+        guard let window else { return }
+        let backingScale = window.backingScaleFactor
+        let fit = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+        let targetWidth = Int((CGFloat(image.width) * fit * backingScale).rounded(.up))
+        Task { [weak self, image] in
+            let scaled = await PreviewScaler.downsampled(image, toPixelWidth: targetWidth) ?? image
+            guard let self, self.window?.backingScaleFactor == backingScale else { return }
+            self.imageView.layer?.contents = scaled
+        }
+    }
 
     private func makeButton(symbol: String, label: String, action: Selector) -> NSButton {
         let button = NSButton()
@@ -295,4 +326,9 @@ private final class ThumbnailView: NSView, NSDraggingSource {
         isDragging = false
         onDragEnded?(operation != [])
     }
+}
+
+/// A display-only view that lets clicks and drags fall through to the view underneath.
+private final class PassthroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

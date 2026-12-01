@@ -60,11 +60,21 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         scrollView.allowsMagnification = true
         scrollView.minMagnification = Self.minMagnification
         scrollView.maxMagnification = Self.maxMagnification
-        scrollView.drawsBackground = true
-        scrollView.backgroundColor = SnippyColor.canvasBackgroundNS
+        // The checkerboard sits behind a transparent scroll view, so it fills the canvas around
+        // the image and shows through transparent areas, at a constant size whatever the zoom.
+        scrollView.drawsBackground = false
+        scrollView.contentView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = true
         scrollView.setAccessibilityLabel("Screenshot")
-        window?.contentView = scrollView
+
+        let canvas = NSView()
+        let checkerboard = CheckerboardView()
+        for view in [checkerboard, scrollView] as [NSView] {
+            view.frame = canvas.bounds
+            view.autoresizingMask = [.width, .height]
+            canvas.addSubview(view)
+        }
+        window?.contentView = canvas
 
         NotificationCenter.default.addObserver(self, selector: #selector(magnificationChanged),
                                                name: NSScrollView.didEndLiveMagnifyNotification, object: scrollView)
@@ -175,7 +185,13 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc private func magnificationChanged() {
         let magnification = scrollView.magnification
         readouts.zoom = "\(Int((magnification * 100).rounded()))%"
-        imageView.usesNearestNeighbor = magnification * capture.scale >= 2
+        imageView.updateRendering(magnification: magnification, backingScale: window?.backingScaleFactor ?? capture.scale)
+    }
+
+    /// Moving the window between a Retina and a non-Retina display changes how many screen
+    /// pixels the image covers, so the preview is resampled for the new screen.
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        magnificationChanged()
     }
 
     private func presentSaveError(_ error: Error) {
@@ -269,22 +285,24 @@ private struct ReadoutsBar: View {
 
 // MARK: - Canvas views
 
-/// Draws a `CGImage` at its point size, switching to nearest-neighbour sampling when zoomed in
-/// far enough that individual pixels should stay crisp.
+/// Draws a `CGImage` at its point size, as sharp as the current zoom allows:
+///
+/// * **Zoomed out** (more image pixels than screen pixels): shows a copy resampled with
+///   high-quality Core Graphics interpolation at exactly the on-screen size, instead of letting
+///   the GPU shrink the full image (which blurs or aliases text).
+/// * **1:1**: the original pixels, untouched.
+/// * **Zoomed in 2× or more**: nearest-neighbour, so individual pixels stay crisp squares.
 final class PixelImageView: NSView {
 
     private let image: CGImage
-
-    var usesNearestNeighbor = false {
-        didSet {
-            guard usesNearestNeighbor != oldValue else { return }
-            layer?.magnificationFilter = usesNearestNeighbor ? .nearest : .linear
-            needsDisplay = true
-        }
-    }
+    /// What the layer currently shows: `image` or a downsampled copy of it.
+    private var displayedImage: CGImage
+    /// Bumped on every zoom change so a slow resample can't replace a newer one.
+    private var renderGeneration = 0
 
     init(image: CGImage, pointSize: CGSize) {
         self.image = image
+        displayedImage = image
         super.init(frame: NSRect(origin: .zero, size: pointSize))
         wantsLayer = true
         layer?.contents = image
@@ -303,7 +321,40 @@ final class PixelImageView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.contents = image
+        layer?.contents = displayedImage
+    }
+
+    /// Picks the sharpest rendering for `magnification` on a screen with `backingScale`.
+    func updateRendering(magnification: CGFloat, backingScale: CGFloat) {
+        renderGeneration += 1
+        let generation = renderGeneration
+        // Screen pixels covered by one image pixel.
+        let imageScale = CGFloat(image.width) / max(frame.width, 1)
+        let screenPixelsPerImagePixel = magnification * backingScale / max(imageScale, 0.0001)
+
+        layer?.magnificationFilter = screenPixelsPerImagePixel >= 2 ? .nearest : .linear
+
+        // Within half a percent of 1:1 (or larger): the original pixels are the best we can do.
+        guard screenPixelsPerImagePixel < 0.995 else {
+            show(image)
+            return
+        }
+        let targetWidth = Int((CGFloat(image.width) * screenPixelsPerImagePixel).rounded(.up))
+        if displayedImage !== image, abs(displayedImage.width - targetWidth) <= 1 { return }
+        Task { [weak self, image] in
+            guard let scaled = await PreviewScaler.downsampled(image, toPixelWidth: targetWidth) else { return }
+            guard let self, generation == self.renderGeneration else { return }
+            self.show(scaled)
+        }
+    }
+
+    private func show(_ newImage: CGImage) {
+        guard newImage !== displayedImage else { return }
+        displayedImage = newImage
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = newImage
+        CATransaction.commit()
     }
 }
 
