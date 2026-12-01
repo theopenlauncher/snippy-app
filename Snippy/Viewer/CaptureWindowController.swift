@@ -67,12 +67,19 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         scrollView.automaticallyAdjustsContentInsets = true
         scrollView.setAccessibilityLabel("Screenshot")
 
+        // Both are pinned to every edge of the window's content, so the checkerboard always
+        // covers all of the visible canvas and grows with the window when it's resized.
         let canvas = NSView()
         let checkerboard = CheckerboardView()
         for view in [checkerboard, scrollView] as [NSView] {
-            view.frame = canvas.bounds
-            view.autoresizingMask = [.width, .height]
+            view.translatesAutoresizingMaskIntoConstraints = false
             canvas.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
+                view.topAnchor.constraint(equalTo: canvas.topAnchor),
+                view.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
+            ])
         }
         window?.contentView = canvas
 
