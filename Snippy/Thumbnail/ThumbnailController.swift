@@ -30,7 +30,7 @@ final class ThumbnailController {
         view.onOpen = { [weak self] in self?.open() }
         view.onClose = { [weak self] in self?.dismiss(animated: true) }
         view.onHover = { [weak self] hovering in hovering ? self?.cancelTimer() : self?.scheduleHide() }
-        view.dragFile = { [weak self] in self?.writeDragFile() }
+        view.dragExport = DragExport(capture: capture, preferences: environment.preferences)
         view.onDragEnded = { [weak self] dropped in if dropped { self?.dismiss(animated: true) } }
 
         let panel = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -112,20 +112,6 @@ final class ThumbnailController {
         environment.openViewer(for: capture)
     }
 
-    /// Encodes the capture into a temporary file for drag-out, named like a saved screenshot.
-    private func writeDragFile() -> URL? {
-        guard let capture else { return nil }
-        let preferences = environment.preferences
-        let options = preferences.exportOptions
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Snippy Drag", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = preferences.filenameTemplate.render(date: capture.date, appName: capture.frontmostAppName)
-        let url = folder.appendingPathComponent(name).appendingPathExtension(options.format.fileExtension)
-        guard let data = try? ExportRenderer.encode(capture, options: options),
-              (try? data.write(to: url, options: .atomic)) != nil else { return nil }
-        return url
-    }
-
     // MARK: - Timer
 
     private func scheduleHide() {
@@ -160,7 +146,7 @@ private final class ThumbnailView: NSView, NSDraggingSource {
     var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
     var onHover: ((Bool) -> Void)?
-    var dragFile: (() -> URL?)?
+    var dragExport: DragExport?
     var onDragEnded: ((Bool) -> Void)?
 
     private let image: CGImage
@@ -304,12 +290,8 @@ private final class ThumbnailView: NSView, NSDraggingSource {
     override func mouseDragged(with event: NSEvent) {
         guard !isDragging, let start = mouseDownPoint else { return }
         let point = convert(event.locationInWindow, from: nil)
-        guard hypot(point.x - start.x, point.y - start.y) > 4, let url = dragFile?() else { return }
-        isDragging = true
-        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-        let preview = NSImage(cgImage: image, size: bounds.size)
-        item.setDraggingFrame(bounds, contents: preview)
-        beginDraggingSession(with: [item], event: event, source: self)
+        guard hypot(point.x - start.x, point.y - start.y) > 4, let dragExport else { return }
+        isDragging = dragExport.beginDrag(from: self, event: event, frame: bounds, source: self)
     }
 
     override func mouseUp(with event: NSEvent) {
