@@ -28,6 +28,8 @@ Snippy is not affiliated with Shottr or Electric Endeavors LLC.
 - **After-capture thumbnail** for area captures: copy, save, open, close or drag it into any app.
 - **After-capture actions** — any combination of: open in a viewer window, copy to the clipboard
   (PNG + TIFF), save to a folder.
+- **Drag and drop**: drag a capture straight from the viewer window (the image or the toolbar
+  handle) or the thumbnail into Finder, Mail, Slack, a browser… — no copy or save needed.
 - **Viewer window** with zoom (pinch, ⌘+ / ⌘− / ⌘0 / ⌘1), crisp pixels when zoomed in,
   Copy (⌘C), Save (⌘S) and Save As (⇧⌘S).
 - **Saving**: PNG, JPEG (with quality) or HEIC; optional Retina → 1× downscale; correct DPI metadata;

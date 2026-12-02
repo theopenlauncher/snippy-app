@@ -39,6 +39,7 @@ final class AppEnvironment {
     }
 
     func start() {
+        DispatchQueue.global(qos: .utility).async { DragExport.cleanUpLeftovers() }
         captureCoordinator = CaptureCoordinator(environment: self)
         mainMenu = MainMenuController(environment: self)
         NSApp.mainMenu = mainMenu.menu

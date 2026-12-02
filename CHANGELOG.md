@@ -19,6 +19,9 @@ All notable changes to Snippy are documented here. The format follows
   and an option to capture all displays combined into one image.
 - After-capture thumbnail for area captures with Copy, Save, Open, Close, drag-out and a chosen
   auto-hide delay.
+- Drag-out from the viewer window: drag the screenshot itself, or the hand handle in the toolbar,
+  into any app to drop it as an image file — no need to copy or save first. Uses the export
+  format and filename template from Settings; temporary drag files are cleared at launch.
 - Default shortcuts: Area ⇧⌘2, Repeat ⌥⇧⌘2, Active window ⌥⇧⌘3, Any window ⌥⇧⌘4, Delayed ⌥⇧⌘5;
   all actions listed in Settings → Shortcuts, the menu-bar menu and the File menu.
 - `SnippyCore`: `SelectionMath`, `DisplayLayout`/`RegionCompositor` (stitching across mixed-scale

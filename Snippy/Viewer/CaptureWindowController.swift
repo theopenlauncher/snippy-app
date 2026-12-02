@@ -17,6 +17,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     private let scrollView = NSScrollView()
     private let imageView: PixelImageView
     private let readouts = ReadoutModel()
+    private let dragExport: DragExport
 
     private static let minMagnification: CGFloat = 0.05
     private static let maxMagnification: CGFloat = 32
@@ -25,6 +26,8 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.capture = capture
         self.environment = environment
         imageView = PixelImageView(image: capture.image, pointSize: capture.pointSize)
+        dragExport = DragExport(capture: capture, preferences: environment.preferences)
+        imageView.dragExport = dragExport
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -215,11 +218,12 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     private enum Item {
         static let copy = NSToolbarItem.Identifier("copy")
         static let save = NSToolbarItem.Identifier("save")
+        static let drag = NSToolbarItem.Identifier("drag")
         static let readouts = NSToolbarItem.Identifier("readouts")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.copy, Item.save, .flexibleSpace, Item.readouts]
+        [Item.copy, Item.save, Item.drag, .flexibleSpace, Item.readouts]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -244,6 +248,12 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             saveAs.target = self
             menu.addItem(saveAs)
             item.menu = menu
+            return item
+        case Item.drag:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = DragHandleView(dragExport: dragExport, image: capture.image, pointSize: capture.pointSize)
+            item.label = "Drag"
+            item.toolTip = "Drag the screenshot into another app"
             return item
         case Item.readouts:
             let item = NSToolbarItem(itemIdentifier: identifier)
@@ -299,9 +309,16 @@ private struct ReadoutsBar: View {
 ///   the GPU shrink the full image (which blurs or aliases text).
 /// * **1:1**: the original pixels, untouched.
 /// * **Zoomed in 2× or more**: nearest-neighbour, so individual pixels stay crisp squares.
-final class PixelImageView: NSView {
+final class PixelImageView: NSView, NSDraggingSource {
+
+    /// When set, dragging the image drops it into other apps as a file.
+    var dragExport: DragExport? {
+        didSet { toolTip = dragExport == nil ? nil : "Drag to drop the image into another app" }
+    }
 
     private let image: CGImage
+    private var mouseDownPoint: CGPoint?
+    private var isDragging = false
     /// What the layer currently shows: `image` or a downsampled copy of it.
     private var displayedImage: CGImage
     /// Bumped on every zoom change so a slow resample can't replace a newer one.
@@ -326,6 +343,45 @@ final class PixelImageView: NSView {
 
     override var isOpaque: Bool { false }
     override var wantsUpdateLayer: Bool { true }
+
+    // MARK: Drag-out
+
+    override func resetCursorRects() {
+        if dragExport != nil { addCursorRect(visibleRect, cursor: .openHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = event.locationInWindow
+        isDragging = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !isDragging, let start = mouseDownPoint, let dragExport else { return }
+        let point = event.locationInWindow
+        guard hypot(point.x - start.x, point.y - start.y) > 4 else { return }
+        // A small preview under the pointer, whatever the zoom, rather than the full-size image.
+        let size = ThumbnailController.thumbnailSize(for: frame.size)
+        let local = convert(start, from: nil)
+        let windowRect = CGRect(x: start.x - size.width / 2, y: start.y - size.height / 2,
+                                width: size.width, height: size.height)
+        var dragFrame = convert(windowRect, from: nil)
+        dragFrame.origin = CGPoint(x: local.x - dragFrame.width / 2, y: local.y - dragFrame.height / 2)
+        isDragging = dragExport.beginDrag(from: self, event: event, frame: dragFrame, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDownPoint = nil
+    }
+
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy] : []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        isDragging = false
+        mouseDownPoint = nil
+    }
 
     override func updateLayer() {
         layer?.contents = displayedImage
@@ -378,5 +434,71 @@ final class CenteringClipView: NSClipView {
             rect.origin.y = (frame.height - rect.height) / 2
         }
         return rect
+    }
+}
+
+/// A toolbar handle that drags the whole screenshot out as a file — handy when the image is
+/// zoomed in and fills the window.
+private final class DragHandleView: NSView, NSDraggingSource {
+
+    private let dragExport: DragExport
+    private let pointSize: CGSize
+    private var mouseDownPoint: CGPoint?
+    private var isDragging = false
+
+    init(dragExport: DragExport, image: CGImage, pointSize: CGSize) {
+        self.dragExport = dragExport
+        self.pointSize = pointSize
+        super.init(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
+        let icon = NSImageView(image: NSImage(systemSymbolName: "hand.draw",
+                                              accessibilityDescription: "Drag screenshot")!)
+        icon.symbolConfiguration = .init(pointSize: 14, weight: .regular)
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(icon)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 36),
+            heightAnchor.constraint(equalToConstant: 28),
+            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        toolTip = "Drag the screenshot into another app"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Drag screenshot")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        isDragging = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !isDragging, let start = mouseDownPoint else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard hypot(point.x - start.x, point.y - start.y) > 3 else { return }
+        let size = ThumbnailController.thumbnailSize(for: pointSize)
+        let frame = CGRect(x: start.x - size.width / 2, y: start.y - size.height / 2,
+                           width: size.width, height: size.height)
+        isDragging = dragExport.beginDrag(from: self, event: event, frame: frame, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) { mouseDownPoint = nil }
+
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy] : []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        isDragging = false
+        mouseDownPoint = nil
     }
 }
