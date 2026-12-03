@@ -64,6 +64,7 @@ final class AppEnvironment {
         case .captureActiveWindow: captureCoordinator.perform(.activeWindow)
         case .captureAnyWindow: captureCoordinator.perform(.anyWindow)
         case .captureDelayed: captureCoordinator.perform(.delayed(seconds: preferences.captureDelaySeconds))
+        case .recognizeText: captureCoordinator.perform(.recognizeText)
         }
     }
 

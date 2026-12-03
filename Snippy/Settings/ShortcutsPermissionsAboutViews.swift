@@ -8,7 +8,7 @@ struct ShortcutsSettingsView: View {
     let hotkeys: HotkeyCenter
 
     var body: some View {
-        SettingsPane(height: 470) {
+        SettingsPane(height: 525) {
             Section("Global shortcuts") {
                 ForEach(HotkeyAction.allCases) { action in
                     LabeledContent {

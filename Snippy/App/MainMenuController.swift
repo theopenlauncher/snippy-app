@@ -76,6 +76,7 @@ final class MainMenuController: NSObject {
     private func fileMenu() -> NSMenu {
         let menu = NSMenu(title: "File")
         for action in HotkeyAction.allCases {
+            if action == .recognizeText { menu.addItem(.separator()) }
             let entry = item(action.menuTitle, #selector(runCaptureAction(_:)), target: self)
             entry.representedObject = action.rawValue
             menu.addItem(entry)

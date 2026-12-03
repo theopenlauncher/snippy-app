@@ -18,6 +18,16 @@ enum CaptureRequest {
     case anyWindow
     /// Countdown, then the frozen overlay.
     case delayed(seconds: Int)
+    /// Frozen overlay; the selected area's text (or QR code) is copied instead of the image.
+    case recognizeText
+}
+
+/// What happens to the pixels once they're captured.
+private enum CapturePurpose {
+    /// The after-capture actions from Settings (show, copy, save).
+    case screenshot
+    /// Instant Text/QR Recognition: copy what's written in the image, keep no image.
+    case recognizeText
 }
 
 /// Orchestrates a capture: permission check → capture → after-capture actions → feedback.
@@ -55,6 +65,7 @@ final class CaptureCoordinator {
         case .fullscreen: captureFullscreen()
         case .area: runOverlay(mode: .area, delayed: false)
         case .anyWindow: runOverlay(mode: .window, delayed: false)
+        case .recognizeText: runOverlay(mode: .area, delayed: false, purpose: .recognizeText)
         case .repeatArea: repeatLastArea()
         case .activeWindow: captureActiveWindow()
         case .delayed(let seconds):
@@ -104,22 +115,23 @@ final class CaptureCoordinator {
         captureWindow(window, delayed: false)
     }
 
-    private func captureWindow(_ window: WindowInfo, delayed: Bool) {
+    private func captureWindow(_ window: WindowInfo, delayed: Bool, purpose: CapturePurpose = .screenshot) {
         let includePointer = preferences.pointerMode.includesPointer(delayed: delayed)
         let background = preferences.windowBackground
         let color = preferences.windowBackgroundColor
         run {
             let capture = try await self.environment.captureService.captureWindow(
                 window, background: background, color: color, includePointer: includePointer)
-            await self.handle(capture, isArea: false)
+            await self.deliver(capture, isArea: false, purpose: purpose)
         }
     }
 
     /// Freezes every display, then lets the user pick an area or a window on the frozen images.
-    private func runOverlay(mode: OverlayController.Mode, delayed: Bool) {
+    private func runOverlay(mode: OverlayController.Mode, delayed: Bool, purpose: CapturePurpose = .screenshot) {
         guard !isCapturing else { return }
         isCapturing = true
-        let includePointer = preferences.pointerMode.includesPointer(delayed: delayed)
+        // The pointer would only get in the way of recognition.
+        let includePointer = purpose == .screenshot && preferences.pointerMode.includesPointer(delayed: delayed)
         let frontmostApp = NSWorkspace.shared.frontmostApplication?.localizedName
         // Read the window list before the overlay exists, so it matches the frozen picture.
         let windows = WindowList.onScreenWindows()
@@ -148,14 +160,14 @@ final class CaptureCoordinator {
                     do {
                         let capture = try ScreenCaptureService.crop(rect, from: snapshots, layout: layout,
                                                                     kind: .area, frontmostAppName: frontmostApp)
-                        self.preferences.lastAreaRect = rect
-                        Task { await self.handle(capture, isArea: true) }
+                        if purpose == .screenshot { self.preferences.lastAreaRect = rect }
+                        Task { await self.deliver(capture, isArea: true, purpose: purpose) }
                     } catch {
                         self.presentError(error)
                     }
                 case .window(let window):
                     self.isCapturing = false
-                    self.captureWindow(window, delayed: delayed)
+                    self.captureWindow(window, delayed: delayed, purpose: purpose)
                 }
             }
         }
@@ -184,6 +196,63 @@ final class CaptureCoordinator {
     }
 
     // MARK: - After capture
+
+    private func deliver(_ capture: CapturedImage, isArea: Bool, purpose: CapturePurpose) async {
+        switch purpose {
+        case .screenshot: await handle(capture, isArea: isArea)
+        case .recognizeText: await recognizeText(in: capture)
+        }
+    }
+
+    /// Instant Text/QR Recognition: decodes QR codes, else reads the text, and copies the result.
+    private func recognizeText(in capture: CapturedImage) async {
+        let image = capture.image
+        let result: RecognitionResult
+        do {
+            result = try await Task.detached(priority: .userInitiated) {
+                try TextRecognizer.recognize(in: image)
+            }.value
+        } catch {
+            environment.toasts.show(ToastContent(symbol: "exclamationmark.triangle", title: "Couldn't read the text",
+                                                 detail: error.localizedDescription))
+            return
+        }
+
+        guard let string = result.clipboardString else {
+            environment.toasts.show(ToastContent(symbol: "text.viewfinder", title: "No text or QR code found",
+                                                 detail: "Try selecting a larger or sharper area."))
+            return
+        }
+        environment.clipboard.copy(string)
+        environment.pulseStatusItem()
+
+        switch result {
+        case .codes(let payloads):
+            let link = payloads.count == 1 ? Self.webURL(payloads[0]) : nil
+            let title = payloads.count == 1 ? (link != nil ? "QR code link copied" : "QR code copied")
+                                            : "\(payloads.count) codes copied"
+            environment.toasts.show(ToastContent(symbol: "qrcode", title: title, detail: string,
+                                                 actionTitle: link == nil ? nil : "Open Link"),
+                                    action: link.map { url in { NSWorkspace.shared.open(url) } })
+        case .text(let text):
+            let joined = TextRecognizer.joiningLines(text)
+            let canJoin = joined != text
+            let clipboard = environment.clipboard
+            environment.toasts.show(ToastContent(symbol: "text.viewfinder", title: "Text copied", detail: text,
+                                                 actionTitle: canJoin ? "Join Lines" : nil),
+                                    action: canJoin ? { clipboard.copy(joined) } : nil)
+        case .nothing:
+            break
+        }
+    }
+
+    /// An http(s) link worth offering to open. Other schemes (Wi-Fi, mailto, app links) are only copied.
+    private static func webURL(_ payload: String) -> URL? {
+        guard let url = URL(string: payload.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil
+        else { return nil }
+        return url
+    }
 
     /// Runs the after-capture actions chosen in Settings → Capture.
     private func handle(_ capture: CapturedImage, isArea: Bool) async {

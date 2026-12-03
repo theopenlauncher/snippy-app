@@ -136,7 +136,7 @@ before marking these ✅.
 | Item | Feature |
 |---|---|
 | ⬜ OCR from editor selection (Vision, on-device), toast with "Join lines", language setting | F1 |
-| ⬜ Instant text/QR recognition hotkey | F2, F3 |
+| ✅ Instant text/QR recognition hotkey (⌥⇧⌘O, menu-bar item; Vision on-device; QR first, then text; Join Lines / Open Link toast) | F2, F3 |
 | ⬜ Blur Text / Erase Text (glyph masks) | D12 |
 | ⬜ Scrolling capture — automatic (Accessibility + CGEvent scroll, SCStream frames, row-hash stitching, sticky header detection, max height, speed, reverse) | A6 |
 | ⬜ Scrolling capture — manual (user scrolls, stops on Esc / 3 s idle) | A7 |
