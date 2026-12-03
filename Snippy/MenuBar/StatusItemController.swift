@@ -40,15 +40,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         for action in HotkeyAction.allCases {
-            if action == .captureActiveWindow || action == .captureDelayed { menu.addItem(.separator()) }
+            if [.captureActiveWindow, .captureDelayed, .recognizeText].contains(action) { menu.addItem(.separator()) }
             let item = NSMenuItem(title: menuTitle(for: action), action: #selector(runAction(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = action.rawValue
             item.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
             applyShortcut(environment.hotkeys.combo(for: action), to: item)
             menu.addItem(item)
+            if action == .captureDelayed { menu.addItem(delaySubmenuItem()) }
         }
-        menu.addItem(delaySubmenuItem())
 
         menu.addItem(.separator())
         menu.addItem(makeItem("Settings…", #selector(showSettings), key: ","))

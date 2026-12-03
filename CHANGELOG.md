@@ -28,6 +28,13 @@ All notable changes to Snippy are documented here. The format follows
   displays), `WindowBackgroundComposer`, capture options; 91 unit tests in total.
 - `docs/MULTI_MONITOR_TEST_CHECKLIST.md`.
 
+### Added — Instant Text/QR Recognition (from Milestone 4)
+- *Copy Text or QR Code…* (default ⌥⇧⌘O, also in the menu-bar and File menus): select an area on
+  the frozen screen (or press Space to pick a window) and Snippy copies the QR code's contents or
+  the recognised text instead of the image. Runs on-device with Vision; nothing is saved.
+- The toast offers **Open Link** for a single web-link QR code and **Join Lines** for multi-line text.
+- `SnippyCore.TextRecognizer` with unit tests (QR decode, text recognition, line joining).
+
 ### Changed — Milestone 2
 - Settings → Capture reorganised (after-capture, area selection, window capture, pointer and
   timing, fullscreen); it now scrolls. The M1 "include pointer" switch migrates to the new

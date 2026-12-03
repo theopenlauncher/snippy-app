@@ -24,6 +24,8 @@ Snippy is not affiliated with Shottr or Electric Endeavors LLC.
   trimmed.
 - **Repeat last area** (⌥⇧⌘2), **Delayed capture** (⌥⇧⌘5; 3/5/10 s countdown), pointer
   Always/Never/Automatic.
+- **Copy text or QR code** (**⌥⇧⌘O**, or *Copy Text or QR Code…* in the menu bar): select an area
+  and the QR code's link — or the text in it — goes straight to the clipboard. On-device (Vision).
 - **Fullscreen capture** of the display under the pointer, or all displays combined (**⇧⌘1**).
 - **After-capture thumbnail** for area captures: copy, save, open, close or drag it into any app.
 - **After-capture actions** — any combination of: open in a viewer window, copy to the clipboard

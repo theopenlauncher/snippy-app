@@ -15,6 +15,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
     case captureActiveWindow
     case captureAnyWindow
     case captureDelayed
+    case recognizeText
 
     var id: String { rawValue }
 
@@ -26,6 +27,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .captureActiveWindow: "Capture active window"
         case .captureAnyWindow: "Capture any window"
         case .captureDelayed: "Delayed capture"
+        case .recognizeText: "Copy text or QR code"
         }
     }
 
@@ -38,6 +40,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .captureActiveWindow: "Capture Active Window"
         case .captureAnyWindow: "Capture Any Window…"
         case .captureDelayed: "Delayed Capture"
+        case .recognizeText: "Copy Text or QR Code…"
         }
     }
 
@@ -49,6 +52,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .captureActiveWindow: "macwindow"
         case .captureAnyWindow: "macwindow.on.rectangle"
         case .captureDelayed: "timer"
+        case .recognizeText: "text.viewfinder"
         }
     }
 
@@ -62,6 +66,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .captureActiveWindow: KeyCombo(keyCode: KeyCodes.three, modifiers: [.command, .shift, .option])
         case .captureAnyWindow: KeyCombo(keyCode: KeyCodes.four, modifiers: [.command, .shift, .option])
         case .captureDelayed: KeyCombo(keyCode: KeyCodes.five, modifiers: [.command, .shift, .option])
+        case .recognizeText: KeyCombo(keyCode: KeyCodes.o, modifiers: [.command, .shift, .option])
         }
     }
 
