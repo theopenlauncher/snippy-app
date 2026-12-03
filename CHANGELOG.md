@@ -6,6 +6,11 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-03
+
+First tagged release. Covers Milestones 1 and 2 plus Instant Text/QR Recognition; there was no
+separate 0.1.0 release.
+
 ### Added — Milestone 2 (Capture experience)
 - Frozen area selection: every display is captured at once and shown frozen in one non-activating
   overlay panel per display (works across Spaces, over fullscreen apps and on mixed Retina/1×
@@ -70,3 +75,6 @@ All notable changes to Snippy are documented here. The format follows
 - `LICENSE` replaced with the GNU GPL v3.0 text (was GPL v2.0).
 - Template Xcode project `snippy-app.xcodeproj` replaced by `Snippy.xcodeproj`; bundle identifier is
   now `xyz.elipseday.snippy` and the product name `Snippy`.
+
+[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/theopenlauncher/snippy-app/releases/tag/v0.2.0
