@@ -38,12 +38,7 @@ public enum TextRecognizer {
     /// Decodes codes first: a QR code is a deliberate thing to point at, while text around it (a
     /// caption, a URL under the code) is usually incidental. Falls back to text recognition.
     public static func recognize(in image: CGImage) throws -> RecognitionResult {
-        let barcodes = VNDetectBarcodesRequest()
-        let text = VNRecognizeTextRequest()
-        text.recognitionLevel = .accurate
-        text.usesLanguageCorrection = true
-        text.automaticallyDetectsLanguage = true
-
+        let (barcodes, text) = makeRequests()
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([barcodes, text])
@@ -58,6 +53,30 @@ public enum TextRecognizer {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         return lines.isEmpty ? .nothing : .text(lines.joined(separator: "\n"))
+    }
+
+    /// Loads Vision's text and barcode models by running the real requests once on a tiny blank
+    /// image. The first recognition in a process otherwise pays for loading them (many seconds on
+    /// some Macs); afterwards they stay cached for the life of the process. Call it once, off the
+    /// main actor, at launch. Failures are ignored: the real request reports its own errors.
+    public static func warmUp() {
+        guard let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let image = context.makeImage() else { return }
+        let (barcodes, text) = makeRequests()
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([barcodes, text])
+    }
+
+    /// The requests used for recognition — shared with `warmUp()` so it loads the same models.
+    private static func makeRequests() -> (VNDetectBarcodesRequest, VNRecognizeTextRequest) {
+        let text = VNRecognizeTextRequest()
+        text.recognitionLevel = .accurate
+        text.usesLanguageCorrection = true
+        text.automaticallyDetectsLanguage = true
+        return (VNDetectBarcodesRequest(), text)
     }
 
     /// Payloads top-to-bottom, then left-to-right, without duplicates (Vision can report the same

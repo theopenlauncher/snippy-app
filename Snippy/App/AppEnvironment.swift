@@ -40,6 +40,8 @@ final class AppEnvironment {
 
     func start() {
         DispatchQueue.global(qos: .utility).async { DragExport.cleanUpLeftovers() }
+        // Load the Vision models now so the first Copy Text or QR Code doesn't wait for them.
+        DispatchQueue.global(qos: .utility).async { TextRecognizer.warmUp() }
         captureCoordinator = CaptureCoordinator(environment: self)
         mainMenu = MainMenuController(environment: self)
         NSApp.mainMenu = mainMenu.menu
