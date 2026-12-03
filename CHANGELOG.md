@@ -33,6 +33,7 @@ All notable changes to Snippy are documented here. The format follows
   the frozen screen (or press Space to pick a window) and Snippy copies the QR code's contents or
   the recognised text instead of the image. Runs on-device with Vision; nothing is saved.
 - The toast offers **Open Link** for a single web-link QR code and **Join Lines** for multi-line text.
+- The text and QR models load in the background at launch, so the first recognition doesn't wait for them.
 - `SnippyCore.TextRecognizer` with unit tests (QR decode, text recognition, line joining).
 
 ### Changed — Milestone 2

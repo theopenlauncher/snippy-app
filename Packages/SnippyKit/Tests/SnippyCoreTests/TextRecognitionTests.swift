@@ -28,6 +28,17 @@ final class TextRecognitionTests: XCTestCase {
         XCTAssertNil(RecognitionResult.nothing.clipboardString)
     }
 
+    func testWarmUpMakesFirstRecognitionFast() throws {
+        let start = Date()
+        TextRecognizer.warmUp()
+        let warmUp = Date().timeIntervalSince(start)
+        let afterStart = Date()
+        _ = try TextRecognizer.recognize(in: textImage(["Warm model"]))
+        let recognition = Date().timeIntervalSince(afterStart)
+        print("Text model warm-up: \(String(format: "%.2f", warmUp)) s, then recognition: \(String(format: "%.2f", recognition)) s")
+        XCTAssertLessThan(recognition, 5, "Recognition after warm-up should not be loading models")
+    }
+
     func testJoiningLines() {
         XCTAssertEqual(TextRecognizer.joiningLines("Main window\nZoom with\n\n  mouse wheel "),
                        "Main window Zoom with mouse wheel")
