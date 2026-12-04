@@ -6,6 +6,17 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-04
+
+### Changed
+- Delayed capture now asks for the area (or window, with Space) first, then runs the countdown and
+  captures that area or window live when it reaches zero — so you can open menus or hover states
+  during the countdown. Previously the countdown ran first and the area was chosen afterwards on a
+  frozen image.
+
+### Fixed
+- Cancelling a delayed capture by clicking the countdown HUD no longer blocks further captures.
+
 ## [0.2.0] — 2026-12-03
 
 First tagged release. Covers Milestones 1 and 2 plus Instant Text/QR Recognition; there was no

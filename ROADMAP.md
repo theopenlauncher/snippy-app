@@ -98,7 +98,7 @@ before marking these ✅.
 | 🟡 Active-window and any-window capture | A5 | `desktopIndependentWindow` filter, so covered windows are captured whole. No active window → toast + window picking |
 | 🟡 Window background: Wallpaper / Transparent / Solid colour / Trim shadow | A5 | Settings → Capture → Window capture. Wallpaper falls back to the solid colour if the desktop picture can't be read |
 | 🟡 Repeat last area | A4 | Stored across relaunches; falls back to the overlay when there's no stored area or its display is gone |
-| 🟡 Delayed capture (3 s / 5 s / 10 s, countdown HUD) | A8 | Countdown, then the frozen overlay (so menus/hover states are frozen too). Click the HUD or press the shortcut again to cancel |
+| 🟡 Delayed capture (3 s / 5 s / 10 s, countdown HUD) | A8 | Choose the area or window first in the frozen overlay, then the countdown runs and that area/window is captured live (so you can open menus/hover states during the countdown). Click the HUD or press the shortcut again to cancel |
 | 🟡 Capture all displays (stitched) option | A11 | Snippy improvement: Settings → Capture → Fullscreen |
 | 🟡 Include pointer: always / never / auto | I6 hidden setting | Automatic = only in delayed captures. M1's on/off setting migrates to Always/Never |
 | 🟡 Preview thumbnail after area capture (actions + auto-hide options) | B2 | Copy, Save, Open, Close, click to open, drag-out as a file; hides after 5/10/30 s or never; hover pauses |
