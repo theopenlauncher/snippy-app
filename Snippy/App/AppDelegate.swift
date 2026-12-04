@@ -23,10 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.start()
     }
 
-    /// Launching Snippy again (Finder, Spotlight, Dock) while it runs opens Settings — the way back
-    /// in when the menu-bar icon isn't visible.
+    /// Launching Snippy again (Finder, Spotlight, Dock) while it runs shows the last screenshot if
+    /// it was taken or closed within the past hour, otherwise Settings — the way back in when the
+    /// menu-bar icon isn't visible.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { environment?.showSettings() }
+        if !flag { environment?.handleReopen() }
         return true
     }
 

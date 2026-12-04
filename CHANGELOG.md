@@ -6,6 +6,14 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-05
+
+### Changed
+- Opening Snippy again (Finder, Spotlight, Dock) within an hour of your last screenshot — taken, or
+  its window closed by copying, saving, dragging out or closing — shows that screenshot again
+  instead of Settings. After an hour, or with no screenshot since launch, it opens Settings as
+  before.
+
 ## [0.2.2] — 2026-12-04
 
 ### Changed

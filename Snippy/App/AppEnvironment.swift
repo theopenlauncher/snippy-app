@@ -25,6 +25,13 @@ final class AppEnvironment {
     private lazy var onboardingWindow = OnboardingWindowController(environment: self)
     private var viewers: [CaptureWindowController] = []
 
+    /// How long after the last screenshot was taken or its window closed that reopening Snippy
+    /// (Finder, Spotlight, Dock) shows that screenshot again instead of Settings.
+    static let recentCaptureLifetime: TimeInterval = 60 * 60
+    /// The latest screenshot and when it was last in use: taken, or its window closed. Kept in
+    /// memory only, so it doesn't outlive the process.
+    private var recentCapture: (capture: CapturedImage, lastUsed: Date)?
+
     init(defaults: UserDefaults = .standard) {
         preferences = Preferences(defaults: defaults)
         preferences.registerDefaults()
@@ -96,8 +103,43 @@ final class AppEnvironment {
         let controller = CaptureWindowController(capture: capture, environment: self)
         controller.onClose = { [weak self, weak controller] in
             self?.viewers.removeAll { $0 === controller }
+            self?.touchRecentCapture(capture)
         }
         viewers.append(controller)
         controller.present()
+    }
+
+    // MARK: - Recent capture
+
+    /// Remembers a just-taken screenshot so reopening Snippy can bring it back.
+    func rememberRecentCapture(_ capture: CapturedImage) {
+        recentCapture = (capture, Date())
+    }
+
+    /// Restarts the clock when the recent screenshot's window closes. A window showing an older
+    /// screenshot doesn't replace a newer one.
+    private func touchRecentCapture(_ capture: CapturedImage) {
+        guard let recent = recentCapture, recent.capture.image === capture.image else { return }
+        recentCapture = (capture, Date())
+    }
+
+    /// What reopening Snippy does when none of its windows is visible: shows the latest screenshot
+    /// if it was taken or closed within the last hour, otherwise opens Settings.
+    func handleReopen() {
+        guard let recent = recentCapture else {
+            showSettings()
+            return
+        }
+        guard Date().timeIntervalSince(recent.lastUsed) < Self.recentCaptureLifetime else {
+            recentCapture = nil // release the image
+            showSettings()
+            return
+        }
+        // Its window may still exist, minimized: bring that back rather than opening a second one.
+        if let existing = viewers.first(where: { $0.capture.image === recent.capture.image }) {
+            existing.bringToFront()
+        } else {
+            openViewer(for: recent.capture)
+        }
     }
 }
