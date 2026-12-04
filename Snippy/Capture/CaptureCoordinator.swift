@@ -289,6 +289,7 @@ final class CaptureCoordinator {
         var actions = preferences.afterCaptureActions
         if actions.isEmpty { actions = [.show] } // never silently drop a capture
         environment.pulseStatusItem()
+        environment.rememberRecentCapture(capture)
 
         var copied = false
         var savedURL: URL?

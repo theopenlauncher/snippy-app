@@ -12,7 +12,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     var onClose: (() -> Void)?
 
-    private let capture: CapturedImage
+    let capture: CapturedImage
     private unowned let environment: AppEnvironment
     private let scrollView = NSScrollView()
     private let imageView: PixelImageView
@@ -117,6 +117,13 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2, y: visible.midY - window.frame.height / 2))
         environment.activationPolicy.present(window)
         zoomToFit(nil)
+    }
+
+    /// Shows the window again as it was (e.g. un-minimizes it), without resizing it.
+    func bringToFront() {
+        guard let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        environment.activationPolicy.present(window)
     }
 
     func windowWillClose(_ notification: Notification) {
