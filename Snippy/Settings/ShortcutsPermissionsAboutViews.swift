@@ -8,7 +8,7 @@ struct ShortcutsSettingsView: View {
     let hotkeys: HotkeyCenter
 
     var body: some View {
-        SettingsPane(height: 525) {
+        SettingsPane(height: 565) {
             Section("Global shortcuts") {
                 ForEach(HotkeyAction.allCases) { action in
                     LabeledContent {
@@ -52,18 +52,21 @@ struct AboutSettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: SnippySpacing.m) {
-            BrandMark().frame(width: 64, height: 64)
-            Text("Snippy").font(.title.weight(.semibold))
-            Text(version).font(SnippyFont.callout).foregroundStyle(SnippyColor.textSecondary).textSelection(.enabled)
-            Text("A free and open-source screenshot tool for macOS.")
-                .font(SnippyFont.body)
-            Text("Distributed under the GNU General Public License v3.0.\nNo telemetry, no accounts, no paid features.")
-                .multilineTextAlignment(.center)
-                .font(SnippyFont.callout)
-                .foregroundStyle(SnippyColor.textSecondary)
+        ScrollView {
+            VStack(spacing: SnippySpacing.m) {
+                BrandMark().frame(width: 64, height: 64)
+                Text("Snippy").font(.title.weight(.semibold))
+                Text(version).font(SnippyFont.callout).foregroundStyle(SnippyColor.textSecondary).textSelection(.enabled)
+                Text("A free and open-source screenshot tool for macOS.")
+                    .font(SnippyFont.body)
+                Text("Distributed under the GNU General Public License v3.0.\nNo telemetry, no accounts, no paid features.")
+                    .multilineTextAlignment(.center)
+                    .font(SnippyFont.callout)
+                    .foregroundStyle(SnippyColor.textSecondary)
+            }
+            .padding(SnippySpacing.xxl)
+            .frame(maxWidth: .infinity)
         }
-        .padding(SnippySpacing.xxl)
-        .frame(width: 560, height: 300)
+        .settingsPaneFrame(height: 300)
     }
 }

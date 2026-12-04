@@ -25,7 +25,7 @@ struct CaptureSettingsView: View {
     @AppStorage(PreferenceKey.combineAllDisplays) private var combineAllDisplays = false
 
     var body: some View {
-        SettingsPane(height: 560, scrollable: true) {
+        SettingsPane(height: 560) {
             Section {
                 Toggle("Open in a Snippy window", isOn: $show)
                 if show {
