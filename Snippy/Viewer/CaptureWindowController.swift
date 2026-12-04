@@ -40,6 +40,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.tabbingMode = .disallowed
         super.init(window: window)
         window.delegate = self
+        imageView.onDropped = { [weak self] in self?.dragDelivered() }
 
         configureScrollView()
         configureToolbar()
@@ -125,6 +126,12 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     override func cancelOperation(_ sender: Any?) {
         close()
+    }
+
+    /// A drag-out landed in another app: like Copy and Save, the window has done its job.
+    /// Closed on the next turn of the run loop, so the drag session finishes first.
+    private func dragDelivered() {
+        DispatchQueue.main.async { [weak self] in self?.close() }
     }
 
     // MARK: - CaptureDocumentActions
@@ -251,7 +258,9 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             return item
         case Item.drag:
             let item = NSToolbarItem(itemIdentifier: identifier)
-            item.view = DragHandleView(dragExport: dragExport, image: capture.image, pointSize: capture.pointSize)
+            let handle = DragHandleView(dragExport: dragExport, image: capture.image, pointSize: capture.pointSize)
+            handle.onDropped = { [weak self] in self?.dragDelivered() }
+            item.view = handle
             item.label = "Drag"
             item.toolTip = "Drag the screenshot into another app"
             return item
@@ -315,6 +324,8 @@ final class PixelImageView: NSView, NSDraggingSource {
     var dragExport: DragExport? {
         didSet { toolTip = dragExport == nil ? nil : "Drag to drop the image into another app" }
     }
+    /// Called when a drag-out is dropped somewhere (not when it is cancelled).
+    var onDropped: (() -> Void)?
 
     private let image: CGImage
     private var mouseDownPoint: CGPoint?
@@ -381,6 +392,7 @@ final class PixelImageView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         isDragging = false
         mouseDownPoint = nil
+        if operation != [] { onDropped?() }
     }
 
     override func updateLayer() {
@@ -441,6 +453,9 @@ final class CenteringClipView: NSClipView {
 /// zoomed in and fills the window.
 private final class DragHandleView: NSView, NSDraggingSource {
 
+    /// Called when a drag-out is dropped somewhere (not when it is cancelled).
+    var onDropped: (() -> Void)?
+
     private let dragExport: DragExport
     private let pointSize: CGSize
     private var mouseDownPoint: CGPoint?
@@ -500,5 +515,6 @@ private final class DragHandleView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         isDragging = false
         mouseDownPoint = nil
+        if operation != [] { onDropped?() }
     }
 }
