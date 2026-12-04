@@ -16,7 +16,8 @@ enum CaptureRequest {
     case activeWindow
     /// Frozen overlay, straight into window picking.
     case anyWindow
-    /// Countdown, then the frozen overlay.
+    /// Frozen overlay to choose an area or window first, then a countdown, then a live capture
+    /// of what was chosen.
     case delayed(seconds: Int)
     /// Frozen overlay; the selected area's text (or QR code) is copied instead of the image.
     case recognizeText
@@ -68,12 +69,7 @@ final class CaptureCoordinator {
         case .recognizeText: runOverlay(mode: .area, delayed: false, purpose: .recognizeText)
         case .repeatArea: repeatLastArea()
         case .activeWindow: captureActiveWindow()
-        case .delayed(let seconds):
-            isCapturing = true
-            countdown.start(seconds: seconds) { [weak self] in
-                self?.isCapturing = false
-                self?.runOverlay(mode: .area, delayed: true)
-            }
+        case .delayed(let seconds): runOverlay(mode: .area, delaySeconds: seconds)
         }
     }
 
@@ -127,11 +123,18 @@ final class CaptureCoordinator {
     }
 
     /// Freezes every display, then lets the user pick an area or a window on the frozen images.
-    private func runOverlay(mode: OverlayController.Mode, delayed: Bool, purpose: CapturePurpose = .screenshot) {
+    ///
+    /// With `delaySeconds`, the frozen images are only a backdrop for choosing: once an area or
+    /// window is picked, a countdown runs and then that area or window is captured live.
+    private func runOverlay(mode: OverlayController.Mode, delayed: Bool = false, delaySeconds: Int? = nil,
+                            purpose: CapturePurpose = .screenshot) {
         guard !isCapturing else { return }
         isCapturing = true
-        // The pointer would only get in the way of recognition.
-        let includePointer = purpose == .screenshot && preferences.pointerMode.includesPointer(delayed: delayed)
+        let delayed = delayed || delaySeconds != nil
+        // The pointer would only get in the way of recognition. In a delayed capture the frozen
+        // images are never kept, so the pointer is left out of them.
+        let includePointer = purpose == .screenshot && delaySeconds == nil
+            && preferences.pointerMode.includesPointer(delayed: delayed)
         let frontmostApp = NSWorkspace.shared.frontmostApplication?.localizedName
         // Read the window list before the overlay exists, so it matches the frozen picture.
         let windows = WindowList.onScreenWindows()
@@ -155,6 +158,13 @@ final class CaptureCoordinator {
                 switch result {
                 case .cancelled:
                     self.isCapturing = false
+                case .area(let rect) where delaySeconds != nil:
+                    if purpose == .screenshot { self.preferences.lastAreaRect = rect }
+                    self.afterCountdown(seconds: delaySeconds!) { self.captureLiveArea(rect, purpose: purpose) }
+                case .window(let window) where delaySeconds != nil:
+                    self.afterCountdown(seconds: delaySeconds!) {
+                        self.captureWindow(window, delayed: true, purpose: purpose)
+                    }
                 case .area(let rect):
                     self.isCapturing = false
                     do {
@@ -170,6 +180,26 @@ final class CaptureCoordinator {
                     self.captureWindow(window, delayed: delayed, purpose: purpose)
                 }
             }
+        }
+    }
+
+    /// Shows the countdown HUD, then runs `capture`. The busy flag stays set throughout, so other
+    /// shortcuts are ignored; cancelling (HUD click or the shortcut again) clears it.
+    private func afterCountdown(seconds: Int, then capture: @escaping () -> Void) {
+        countdown.start(seconds: seconds, onCancel: { [weak self] in
+            self?.isCapturing = false
+        }, completion: { [weak self] in
+            self?.isCapturing = false
+            capture()
+        })
+    }
+
+    /// Captures an area chosen earlier from what's on screen now (the end of a delayed capture).
+    private func captureLiveArea(_ rect: CGRect, purpose: CapturePurpose) {
+        let includePointer = purpose == .screenshot && preferences.pointerMode.includesPointer(delayed: true)
+        run {
+            let capture = try await self.environment.captureService.captureRegion(rect, includePointer: includePointer)
+            await self.deliver(capture, isArea: true, purpose: purpose)
         }
     }
 

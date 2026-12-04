@@ -4,21 +4,25 @@ import AppKit
 import SnippyDesign
 import SwiftUI
 
-/// The on-screen countdown for delayed captures. It never takes focus, so menus and hover states
-/// in the app being captured stay open. Click it (or run Delayed Capture again) to cancel.
+/// The on-screen countdown for delayed captures, shown after the area or window has been chosen.
+/// It never takes focus, so menus and hover states in the app being captured stay open. Click it
+/// (or run Delayed Capture again) to cancel.
 final class CountdownHUD {
 
     private var panel: NSPanel?
     private var task: Task<Void, Never>?
     private let model = CountdownModel()
+    private var onCancel: (() -> Void)?
 
     var isRunning: Bool { task != nil }
 
-    /// Counts down `seconds`, hides itself, then calls `completion`. Not called if cancelled.
-    func start(seconds: Int, completion: @escaping () -> Void) {
+    /// Counts down `seconds`, hides itself, then calls `completion`. Not called if cancelled;
+    /// `onCancel` is called instead when the user clicks the HUD.
+    func start(seconds: Int, onCancel: (() -> Void)? = nil, completion: @escaping () -> Void) {
         cancel()
+        self.onCancel = onCancel
         model.remaining = seconds
-        let hosting = NSHostingView(rootView: CountdownView(model: model) { [weak self] in self?.cancel() })
+        let hosting = NSHostingView(rootView: CountdownView(model: model) { [weak self] in self?.userCancelled() })
         let size = CGSize(width: 132, height: 132)
         hosting.frame = CGRect(origin: .zero, size: size)
 
@@ -47,6 +51,7 @@ final class CountdownHUD {
             }
             guard let self else { return }
             self.task = nil
+            self.onCancel = nil
             self.hidePanel()
             // Give the window server a frame to remove the HUD before the screen is captured.
             try? await Task.sleep(for: .milliseconds(80))
@@ -57,7 +62,14 @@ final class CountdownHUD {
     func cancel() {
         task?.cancel()
         task = nil
+        onCancel = nil
         hidePanel()
+    }
+
+    private func userCancelled() {
+        let handler = onCancel
+        cancel()
+        handler?()
     }
 
     private func hidePanel() {
