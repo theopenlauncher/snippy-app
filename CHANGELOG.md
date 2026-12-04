@@ -6,6 +6,8 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-04
+
 ### Changed
 - Dragging a screenshot out of the capture window into another app now closes the window once the
   drop lands, like Copy and Save already do. A cancelled drag leaves the window open.
