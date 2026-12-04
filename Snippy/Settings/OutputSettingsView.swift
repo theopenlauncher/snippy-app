@@ -17,7 +17,7 @@ struct OutputSettingsView: View {
     @State private var showTokens = false
 
     var body: some View {
-        SettingsPane(height: showTokens ? 720 : 450) {
+        SettingsPane(height: showTokens ? 750 : 480) {
             Section("Screenshots folder") {
                 HStack(spacing: SnippySpacing.s) {
                     Image(nsImage: NSWorkspace.shared.icon(for: .folder))

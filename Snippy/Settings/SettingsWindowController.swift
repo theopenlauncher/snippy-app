@@ -38,7 +38,7 @@ final class SettingsWindowController: NSWindowController {
     init(environment: AppEnvironment) {
         self.environment = environment
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400),
-                              styleMask: [.titled, .closable],
+                              styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .preference
@@ -48,7 +48,9 @@ final class SettingsWindowController: NSWindowController {
         tabController.transitionOptions = [.crossfade, .allowUserInteraction]
         for tab in SettingsTab.allCases {
             let hosting = NSHostingController(rootView: view(for: tab))
-            hosting.sizingOptions = .preferredContentSize
+            // Width is fixed; height follows each pane's ideal height but the user can resize it,
+            // and the pane scrolls whatever doesn't fit.
+            hosting.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
             let item = NSTabViewItem(viewController: hosting)
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
@@ -87,22 +89,58 @@ final class SettingsWindowController: NSWindowController {
 }
 
 /// Common frame for every settings pane so the window keeps a consistent width.
+/// Every pane scrolls when its content is taller than the window, so nothing is ever cut off.
 struct SettingsPane<Content: View>: View {
+    /// The height the pane opens at when the screen has room for it. On macOS 15 and later the
+    /// pane measures its content instead, so this is only the starting guess there.
     let height: CGFloat
-    /// Long panes scroll instead of making the window taller than small screens.
-    var scrollable = false
     @ViewBuilder let content: Content
 
-    init(height: CGFloat, scrollable: Bool = false, @ViewBuilder content: () -> Content) {
+    /// The form's full content height, once SwiftUI reports it (macOS 15+).
+    @State private var measuredHeight: CGFloat?
+
+    init(height: CGFloat, @ViewBuilder content: () -> Content) {
         self.height = height
-        self.scrollable = scrollable
         self.content = content()
     }
 
     var body: some View {
-        Form { content }
-            .formStyle(.grouped)
-            .scrollDisabled(!scrollable)
-            .frame(width: 560, height: height)
+        let form = Form { content }.formStyle(.grouped)
+        if #available(macOS 15.0, *) {
+            form
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    (geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom).rounded(.up)
+                } action: { _, newHeight in
+                    measuredHeight = newHeight
+                }
+                .settingsPaneFrame(height: measuredHeight ?? height)
+        } else {
+            form.settingsPaneFrame(height: height)
+        }
+    }
+}
+
+enum SettingsLayout {
+    static let width: CGFloat = 560
+    static let minHeight: CGFloat = 200
+    /// Room left for the title bar, the toolbar tabs and a margin above the Dock.
+    private static let windowChrome: CGFloat = 120
+
+    /// `ideal` limited to what fits on the screen the window is (or will be) on.
+    static func fittedHeight(_ ideal: CGFloat) -> CGFloat {
+        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
+        guard let available = screen?.visibleFrame.height else { return ideal }
+        return max(minHeight, min(ideal, available - windowChrome))
+    }
+}
+
+extension View {
+    /// Fixed width; opens at `height` (or less on a small screen) and can be resized down to
+    /// `SettingsLayout.minHeight` or up without limit.
+    func settingsPaneFrame(height: CGFloat) -> some View {
+        frame(width: SettingsLayout.width)
+            .frame(minHeight: SettingsLayout.minHeight,
+                   idealHeight: SettingsLayout.fittedHeight(height),
+                   maxHeight: .infinity)
     }
 }

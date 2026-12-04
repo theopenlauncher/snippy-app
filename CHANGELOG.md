@@ -6,6 +6,13 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-05
+
+### Changed
+- Every Settings tab now scrolls when its content doesn't fit, and the Settings window can be
+  resized vertically. Tabs open at their natural height, or smaller on screens without room for
+  it, instead of cutting content off.
+
 ## [0.2.3] — 2026-12-05
 
 ### Changed
