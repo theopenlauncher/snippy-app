@@ -108,9 +108,10 @@ build/DerivedData/Build/Products/Debug/Snippy.app/Contents/MacOS/Snippy --render
 | **Screen Recording** | To capture the screen. Screenshots never leave your Mac. | First capture |
 | Accessibility | To scroll other apps during *scrolling capture* (not built yet). | Only when that feature ships |
 
-If capture says permission is missing even though Snippy is switched on in **System Settings →
-Privacy & Security → Screen & System Audio Recording**, use **Relaunch Snippy** in the onboarding
-window — macOS often applies the grant only to a newly started app. If it keeps happening, make
+Snippy notices when you switch it on in **System Settings → Privacy & Security → Screen & System
+Audio Recording**, usually without a relaunch. If it still says permission is missing, use
+**Relaunch Snippy** in the onboarding window — some macOS versions apply the grant only to a newly
+started app. If it keeps happening, make
 sure you're running the copy in `/Applications` and remove stale Snippy entries from that list.
 
 ### Using ⇧⌘3 / ⇧⌘4 / ⇧⌘5

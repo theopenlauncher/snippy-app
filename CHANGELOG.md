@@ -6,6 +6,16 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-06
+
+### Changed
+- Snippy now notices Screen Recording (and Accessibility) being switched on in System Settings while
+  it runs, without a relaunch in most cases. It keeps checking in the background until the permission
+  is allowed — not only while the setup window is open — and checks again whenever you switch back
+  to it. When access arrives, the setup window comes back to the front showing you're ready, or a
+  toast confirms it if the window is closed. **Relaunch Snippy** now only appears after you've been
+  asked for permission, as a fallback.
+
 ## [0.2.5] — 2026-12-06
 
 ### Added

@@ -178,15 +178,20 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 
 | Permission | Check | Request | Needed for |
 |---|---|---|---|
-| Screen Recording | `CGPreflightScreenCaptureAccess()` | `CGRequestScreenCaptureAccess()` then deep link to System Settings | Every capture |
+| Screen Recording | `CGPreflightScreenCaptureAccess()`, then a live `SCShareableContent` probe | `CGRequestScreenCaptureAccess()` then deep link to System Settings | Every capture |
 | Accessibility (optional) | `AXIsProcessTrusted()` | `AXIsProcessTrustedWithOptions(prompt: true)` | Automatic scrolling in scrolling capture (posting scroll events); without it the user scrolls |
 
-- The onboarding window polls status once per second while visible, so it updates the moment the
-  user flips a switch in System Settings.
-- macOS often only applies a new Screen Recording grant after relaunch. If a capture attempt fails
-  with a TCC error while preflight says "granted" — or the user just granted access — Snippy offers
-  **Relaunch Snippy** (spawns a new instance via `NSWorkspace.openApplication` with
-  `createsNewApplicationInstance`, then terminates).
+- `CGPreflightScreenCaptureAccess()` caches its answer for the life of the process, so on its own it
+  keeps reporting "not granted" after the user allows access. Once macOS has shown its prompt,
+  `refresh()` also asks ScreenCaptureKit (`SCShareableContent`), which reflects a grant made while
+  Snippy runs; a success counts as granted for the session (captures use ScreenCaptureKit too). A
+  capture that fails with a TCC error clears it again.
+- From launch, `startWatching()` re-checks every 2 s, and whenever Snippy becomes active, until
+  Screen Recording (and Accessibility, once requested) is allowed, then stops. Permission panels
+  also poll once per second while visible. When the grant arrives, the onboarding window is brought
+  back to the front, or a toast confirms it.
+- If macOS still won't apply the grant until relaunch, the panel offers **Relaunch Snippy** (after
+  the user has been asked), which starts a new instance once this one has quit.
 - **Location check:** if the app runs from outside `/Applications` or `~/Applications` (e.g. a DMG,
   Downloads or DerivedData), onboarding warns that permissions and login items may attach to the
   wrong copy — the most common Shottr FAQ failure.

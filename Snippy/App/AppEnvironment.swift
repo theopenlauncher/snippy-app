@@ -2,6 +2,7 @@
 
 import AppKit
 import SnippyCore
+import SnippyDesign
 
 /// Owns every long-lived service and wires them together. Created once at launch.
 ///
@@ -23,6 +24,7 @@ final class AppEnvironment {
     private var mainMenu: MainMenuController!
     private lazy var settingsWindow = SettingsWindowController(environment: self)
     private lazy var onboardingWindow = OnboardingWindowController(environment: self)
+    private var onboardingWindowCreated = false
     private var viewers: [CaptureWindowController] = []
 
     /// How long after the last screenshot was taken or its window closed that reopening Snippy
@@ -58,6 +60,11 @@ final class AppEnvironment {
         hotkeys.start()
         activationPolicy.update()
 
+        // Pick up a Screen Recording grant made in System Settings while Snippy runs, instead of
+        // waiting for a relaunch.
+        permissions.onScreenRecordingGranted = { [weak self] in self?.screenRecordingWasGranted() }
+        permissions.startWatching()
+
         if !preferences.hasCompletedOnboarding || !permissions.screenRecordingGranted {
             showOnboarding()
         }
@@ -83,7 +90,19 @@ final class AppEnvironment {
     }
 
     func showOnboarding() {
+        onboardingWindowCreated = true
         onboardingWindow.show()
+    }
+
+    /// Screen Recording was just switched on. Brings the setup window back from System Settings so
+    /// the user sees they're ready, or confirms with a toast if it's closed.
+    private func screenRecordingWasGranted() {
+        if onboardingWindowCreated, onboardingWindow.window?.isVisible == true {
+            onboardingWindow.show()
+        } else {
+            toasts.show(ToastContent(symbol: "checkmark.circle", title: "Screen Recording allowed",
+                                     detail: "Snippy is ready to capture."))
+        }
     }
 
     func showAbout() {

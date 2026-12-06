@@ -46,12 +46,14 @@ struct PermissionsPanel: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    Button("Relaunch Snippy") { SingleInstance.relaunch() }
-                        .help("macOS often applies a new Screen Recording permission only after the app restarts.")
+                    if permissions.screenRecordingRequested {
+                        Button("Relaunch Snippy") { SingleInstance.relaunch() }
+                            .help("Only needed if Snippy is already on in System Settings but still shows Not allowed here.")
+                    }
                 }
                 HelpText(permissions.screenRecordingRequested
-                         ? "Turn on Snippy in System Settings → Privacy & Security → Screen & System Audio Recording. If it's already on, relaunch Snippy to apply it."
-                         : "macOS will ask you to confirm in System Settings. You may need to relaunch Snippy afterwards.")
+                         ? "Turn on Snippy in System Settings → Privacy & Security → Screen & System Audio Recording. Snippy notices as soon as you do. If it's on and this still says Not allowed, relaunch Snippy."
+                         : "macOS will ask you to confirm in System Settings. Snippy notices the moment you allow it.")
             }
         }
         .accessibilityElement(children: .contain)
