@@ -6,6 +6,8 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-06
+
 ### Added
 - **Scrolling capture** (⌥⇧⌘6, menu-bar menu, File menu): select an area or window, and Snippy
   scrolls it and stitches everything into one tall screenshot. With Accessibility allowed, Snippy
