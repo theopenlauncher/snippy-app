@@ -79,7 +79,7 @@ final class SettingsWindowController: NSWindowController {
     private func view(for tab: SettingsTab) -> some View {
         switch tab {
         case .general: GeneralSettingsView(environment: environment)
-        case .capture: CaptureSettingsView()
+        case .capture: CaptureSettingsView(permissions: environment.permissions)
         case .output: OutputSettingsView()
         case .shortcuts: ShortcutsSettingsView(hotkeys: environment.hotkeys)
         case .permissions: PermissionsSettingsView(permissions: environment.permissions)

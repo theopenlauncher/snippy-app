@@ -11,6 +11,8 @@ struct PermissionsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SnippySpacing.l) {
             screenRecordingRow
+            Divider()
+            accessibilityRow
             if !permissions.isInstalledInApplicationsFolder {
                 Divider()
                 locationWarning
@@ -50,6 +52,29 @@ struct PermissionsPanel: View {
                 HelpText(permissions.screenRecordingRequested
                          ? "Turn on Snippy in System Settings → Privacy & Security → Screen & System Audio Recording. If it's already on, relaunch Snippy to apply it."
                          : "macOS will ask you to confirm in System Settings. You may need to relaunch Snippy afterwards.")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var accessibilityRow: some View {
+        VStack(alignment: .leading, spacing: SnippySpacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Accessibility", systemImage: "accessibility")
+                    .font(SnippyFont.headline)
+                Spacer()
+                if permissions.accessibilityGranted {
+                    StatusBadge(.good, "Allowed")
+                } else {
+                    StatusBadge(.neutral, "Optional")
+                }
+            }
+            HelpText("Lets scrolling capture scroll for you. Without it, you scroll and Snippy follows along.")
+            if !permissions.accessibilityGranted {
+                Button("Allow Accessibility…") {
+                    permissions.requestAccessibility()
+                    SystemSettingsLink.accessibility.open()
+                }
             }
         }
         .accessibilityElement(children: .contain)

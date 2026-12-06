@@ -24,6 +24,8 @@ public enum PreferenceKey {
     public static let lastAreaRect = "capture.area.lastRect"
     public static let areaShowsThumbnail = "capture.area.showThumbnail"
     public static let thumbnailAutoHide = "capture.thumbnail.autoHideSeconds"
+    public static let scrollCaptureAutomatic = "capture.scrolling.automatic"
+    public static let scrollCaptureMaxHeight = "capture.scrolling.maxPixels"
 
     // Overlay
     public static let overlayShowsLens = "overlay.showLens"
@@ -68,6 +70,8 @@ public enum PreferenceDefaults {
             PreferenceKey.captureDelay: CaptureDelay.defaultSeconds,
             PreferenceKey.areaShowsThumbnail: false,
             PreferenceKey.thumbnailAutoHide: ThumbnailAutoHide.defaultSeconds,
+            PreferenceKey.scrollCaptureAutomatic: true,
+            PreferenceKey.scrollCaptureMaxHeight: ScrollCaptureLimit.defaultPixels,
             PreferenceKey.overlayShowsLens: true,
             PreferenceKey.overlayShowsHints: true,
             PreferenceKey.overlaySnapsToWindows: true,
@@ -160,6 +164,13 @@ public struct Preferences: @unchecked Sendable {
 
     public var thumbnailAutoHideSeconds: Int {
         ThumbnailAutoHide.sanitized(defaults.integer(forKey: PreferenceKey.thumbnailAutoHide))
+    }
+
+    /// Scrolling capture scrolls by itself when Accessibility is allowed (otherwise the user scrolls).
+    public var scrollCaptureAutomatic: Bool { defaults.bool(forKey: PreferenceKey.scrollCaptureAutomatic) }
+
+    public var scrollCaptureMaxPixels: Int {
+        ScrollCaptureLimit.sanitized(defaults.integer(forKey: PreferenceKey.scrollCaptureMaxHeight))
     }
 
     public var overlayShowsLens: Bool {

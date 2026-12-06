@@ -198,6 +198,50 @@ final class ScreenCaptureService {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
+    // MARK: - Repeated region frames (scrolling capture)
+
+    /// Captures the same rectangle of one display again and again, without the pointer and
+    /// without any of Snippy's windows — including ones opened later, like the scrolling-capture
+    /// controls and frame.
+    struct RegionFrameSource {
+        fileprivate let filter: SCContentFilter
+        fileprivate let configuration: SCStreamConfiguration
+
+        func capture() async throws -> CGImage {
+            do {
+                return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            } catch {
+                throw CaptureError.wrap(error)
+            }
+        }
+    }
+
+    /// - Parameter rect: Cocoa global points, inside `display`.
+    func frameSource(for rect: CGRect, on display: DisplayDescriptor) async throws -> RegionFrameSource {
+        let content = try await shareableContent()
+        guard let scDisplay = content.displays.first(where: { $0.displayID == display.id }) else {
+            throw CaptureError.noDisplay
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownApps = content.applications.filter { $0.processID == ownPID }
+        let filter = ownApps.isEmpty
+            ? SCContentFilter(display: scDisplay, excludingWindows: Self.ownWindows(in: content))
+            : SCContentFilter(display: scDisplay, excludingApplications: ownApps, exceptingWindows: [])
+
+        let configuration = SCStreamConfiguration()
+        Self.applyColorSpace(of: display.id, to: configuration)
+        // `sourceRect` is in the display's own points, origin top-left.
+        configuration.sourceRect = CGRect(x: rect.minX - display.frame.minX, y: display.frame.maxY - rect.maxY,
+                                          width: rect.width, height: rect.height)
+        let pixels = ScreenGeometry.pixelSize(of: rect.size, scale: display.scale)
+        configuration.width = max(pixels.width, 1)
+        configuration.height = max(pixels.height, 1)
+        configuration.scalesToFit = false
+        configuration.showsCursor = false
+        configuration.captureResolution = .best
+        return RegionFrameSource(filter: filter, configuration: configuration)
+    }
+
     // MARK: - Helpers
 
     private static func captureImage(filter: SCContentFilter, configuration: SCStreamConfiguration) async throws -> CGImage {

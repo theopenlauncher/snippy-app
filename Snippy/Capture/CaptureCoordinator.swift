@@ -21,6 +21,9 @@ enum CaptureRequest {
     case delayed(seconds: Int)
     /// Frozen overlay; the selected area's text (or QR code) is copied instead of the image.
     case recognizeText
+    /// Frozen overlay to choose an area or window, then its content is scrolled and stitched
+    /// into one tall image. Running it again during the capture finishes it.
+    case scrolling
 }
 
 /// What happens to the pixels once they're captured.
@@ -29,6 +32,8 @@ private enum CapturePurpose {
     case screenshot
     /// Instant Text/QR Recognition: copy what's written in the image, keep no image.
     case recognizeText
+    /// The area or window is where a scrolling capture runs; the frozen image isn't kept.
+    case scrolling
 }
 
 /// Orchestrates a capture: permission check → capture → after-capture actions → feedback.
@@ -37,6 +42,7 @@ final class CaptureCoordinator {
     private unowned let environment: AppEnvironment
     private var isCapturing = false
     private var overlay: OverlayController?
+    private var scrollSession: ScrollCaptureSession?
     private let countdown = CountdownHUD()
     private lazy var thumbnail = ThumbnailController(environment: environment)
 
@@ -53,6 +59,11 @@ final class CaptureCoordinator {
             isCapturing = false
             return
         }
+        // The scrolling-capture shortcut again finishes the capture in progress.
+        if case .scrolling = request, let scrollSession {
+            scrollSession.finish()
+            return
+        }
         guard !isCapturing else { return }
         let permissions = environment.permissions
         permissions.refresh()
@@ -67,6 +78,7 @@ final class CaptureCoordinator {
         case .area: runOverlay(mode: .area, delayed: false)
         case .anyWindow: runOverlay(mode: .window, delayed: false)
         case .recognizeText: runOverlay(mode: .area, delayed: false, purpose: .recognizeText)
+        case .scrolling: runOverlay(mode: .area, delayed: false, purpose: .scrolling)
         case .repeatArea: repeatLastArea()
         case .activeWindow: captureActiveWindow()
         case .delayed(let seconds): runOverlay(mode: .area, delaySeconds: seconds)
@@ -158,6 +170,10 @@ final class CaptureCoordinator {
                 switch result {
                 case .cancelled:
                     self.isCapturing = false
+                case .area(let rect) where purpose == .scrolling:
+                    self.startScrolling(in: rect)
+                case .window(let window) where purpose == .scrolling:
+                    self.startScrolling(in: window.frame)
                 case .area(let rect) where delaySeconds != nil:
                     if purpose == .screenshot { self.preferences.lastAreaRect = rect }
                     self.afterCountdown(seconds: delaySeconds!) { self.captureLiveArea(rect, purpose: purpose) }
@@ -179,6 +195,39 @@ final class CaptureCoordinator {
                     self.isCapturing = false
                     self.captureWindow(window, delayed: delayed, purpose: purpose)
                 }
+            }
+        }
+    }
+
+    /// Scrolls the content of `rect` and stitches it into one image (ARCHITECTURE.md §3.2). The
+    /// busy flag stays set until the session ends.
+    private func startScrolling(in rect: CGRect) {
+        let layout = ScreenCaptureService.currentLayout()
+        guard let display = layout.dominantDisplay(for: rect) else {
+            isCapturing = false
+            presentError(CaptureError.noDisplay)
+            return
+        }
+        // Scrolling capture works on one display: the part of the selection on the main one.
+        let region = rect.intersection(display.frame)
+        environment.permissions.refresh()
+        let automatic = environment.permissions.accessibilityGranted && preferences.scrollCaptureAutomatic
+        let session = ScrollCaptureSession(region: region, display: display,
+                                           mode: automatic ? .automatic : .manual,
+                                           maxPixels: preferences.scrollCaptureMaxPixels,
+                                           environment: environment)
+        scrollSession = session
+        session.start { [weak self] outcome in
+            guard let self else { return }
+            self.scrollSession = nil
+            self.isCapturing = false
+            switch outcome {
+            case .cancelled:
+                break
+            case .failed(let error):
+                self.handleCaptureError(error)
+            case .finished(let capture):
+                Task { await self.handle(capture, isArea: false) }
             }
         }
     }
@@ -231,6 +280,7 @@ final class CaptureCoordinator {
         switch purpose {
         case .screenshot: await handle(capture, isArea: isArea)
         case .recognizeText: await recognizeText(in: capture)
+        case .scrolling: await handle(capture, isArea: isArea)
         }
     }
 
