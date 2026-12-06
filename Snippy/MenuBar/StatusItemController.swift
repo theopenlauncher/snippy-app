@@ -40,7 +40,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         for action in HotkeyAction.allCases {
-            if [.captureActiveWindow, .captureDelayed, .recognizeText].contains(action) { menu.addItem(.separator()) }
+            if [.captureActiveWindow, .captureScrolling, .recognizeText].contains(action) { menu.addItem(.separator()) }
             let item = NSMenuItem(title: menuTitle(for: action), action: #selector(runAction(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = action.rawValue

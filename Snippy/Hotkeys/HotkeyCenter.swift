@@ -8,12 +8,14 @@ import SnippyCore
 /// Actions that can be bound to a global hotkey. Only actions that actually work are listed;
 /// new ones are added as their features ship (see ROADMAP.md).
 enum HotkeyAction: String, CaseIterable, Identifiable {
-    // Order matters: it's the menu order, and the Carbon IDs derive from it (append new cases).
+    // Order matters: it's the menu order. The Carbon IDs derive from it too, but they're only used
+    // within one run (stored shortcuts are keyed by the raw value), so inserting cases is safe.
     case captureFullscreen
     case captureArea
     case repeatArea
     case captureActiveWindow
     case captureAnyWindow
+    case captureScrolling
     case captureDelayed
     case recognizeText
 
@@ -26,6 +28,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .repeatArea: "Repeat last area"
         case .captureActiveWindow: "Capture active window"
         case .captureAnyWindow: "Capture any window"
+        case .captureScrolling: "Scrolling capture"
         case .captureDelayed: "Delayed capture"
         case .recognizeText: "Copy text or QR code"
         }
@@ -39,6 +42,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .repeatArea: "Repeat Last Area"
         case .captureActiveWindow: "Capture Active Window"
         case .captureAnyWindow: "Capture Any Window…"
+        case .captureScrolling: "Scrolling Capture…"
         case .captureDelayed: "Delayed Capture"
         case .recognizeText: "Copy Text or QR Code…"
         }
@@ -51,6 +55,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .repeatArea: "arrow.clockwise.square"
         case .captureActiveWindow: "macwindow"
         case .captureAnyWindow: "macwindow.on.rectangle"
+        case .captureScrolling: "arrow.up.and.down.text.horizontal"
         case .captureDelayed: "timer"
         case .recognizeText: "text.viewfinder"
         }
@@ -65,6 +70,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable {
         case .repeatArea: KeyCombo(keyCode: KeyCodes.two, modifiers: [.command, .shift, .option])
         case .captureActiveWindow: KeyCombo(keyCode: KeyCodes.three, modifiers: [.command, .shift, .option])
         case .captureAnyWindow: KeyCombo(keyCode: KeyCodes.four, modifiers: [.command, .shift, .option])
+        case .captureScrolling: KeyCombo(keyCode: KeyCodes.six, modifiers: [.command, .shift, .option])
         case .captureDelayed: KeyCombo(keyCode: KeyCodes.five, modifiers: [.command, .shift, .option])
         case .recognizeText: KeyCombo(keyCode: KeyCodes.o, modifiers: [.command, .shift, .option])
         }
@@ -91,6 +97,9 @@ final class HotkeyCenter {
     @ObservationIgnored private var registered: [HotkeyAction: EventHotKeyRef] = [:]
     @ObservationIgnored private var handler: EventHandlerRef?
     @ObservationIgnored private var suspendCount = 0
+    /// Short-lived hotkeys owned by a running session (e.g. Return/Esc during scrolling capture).
+    @ObservationIgnored private var temporary: [UInt32: (ref: EventHotKeyRef, action: () -> Void)] = [:]
+    @ObservationIgnored private var nextTemporaryID: UInt32 = 10_000
 
     /// Carbon calls back through a C function; it finds the live instance here.
     @ObservationIgnored fileprivate static weak var current: HotkeyCenter?
@@ -143,6 +152,30 @@ final class HotkeyCenter {
         combo.displayParts(keyName: KeyboardLayout.character(for:))
     }
 
+    // MARK: - Temporary hotkeys
+
+    /// Grabs a key system-wide until `unregisterTemporary` is called — for keys like Return and
+    /// Esc that should control a session while another app stays frontmost. Returns `nil` if the
+    /// key couldn't be registered.
+    func registerTemporary(_ combo: KeyCombo, action: @escaping () -> Void) -> UInt32? {
+        installHandler()
+        let id = nextTemporaryID
+        nextTemporaryID += 1
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers.rawValue,
+                                         EventHotKeyID(signature: Self.signature, id: id),
+                                         GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { return nil }
+        temporary[id] = (ref, action)
+        return id
+    }
+
+    func unregisterTemporary(_ id: UInt32) {
+        if let entry = temporary.removeValue(forKey: id) {
+            UnregisterEventHotKey(entry.ref)
+        }
+    }
+
     // MARK: - Registration
 
     private func registerAll() {
@@ -182,6 +215,10 @@ final class HotkeyCenter {
     }
 
     fileprivate func handle(carbonID: UInt32) {
+        if let entry = temporary[carbonID] {
+            entry.action()
+            return
+        }
         guard let action = HotkeyAction.allCases.first(where: { $0.carbonID == carbonID }) else { return }
         onTrigger?(action)
     }

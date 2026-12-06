@@ -24,6 +24,9 @@ Snippy is not affiliated with Shottr or Electric Endeavors LLC.
   trimmed.
 - **Repeat last area** (⌥⇧⌘2), **Delayed capture** (⌥⇧⌘5; 3/5/10 s countdown), pointer
   Always/Never/Automatic.
+- **Scrolling capture** (**⌥⇧⌘6**): select an area or window and get the whole scrolled content
+  as one tall image. Snippy scrolls for you if Accessibility is allowed; otherwise you scroll and
+  it follows. Sticky headers and footers appear once. Return or Esc finishes.
 - **Copy text or QR code** (**⌥⇧⌘O**, or *Copy Text or QR Code…* in the menu bar): select an area
   and the QR code's link — or the text in it — goes straight to the clipboard. On-device (Vision).
 - **Fullscreen capture** of the display under the pointer, or all displays combined (**⇧⌘1**).

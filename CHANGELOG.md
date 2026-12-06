@@ -6,6 +6,14 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Scrolling capture** (⌥⇧⌘6, menu-bar menu, File menu): select an area or window, and Snippy
+  scrolls it and stitches everything into one tall screenshot. With Accessibility allowed, Snippy
+  scrolls by itself and stops at the end; without it, you scroll and Snippy follows along. Sticky
+  headers and footers appear once. Return, Esc, Done or the shortcut again finish; Cancel discards.
+  Settings → Capture → Scrolling capture sets automatic scrolling and the maximum length.
+- Settings → Permissions shows Accessibility as an optional permission.
+
 ## [0.2.4] — 2026-12-05
 
 ### Changed

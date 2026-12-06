@@ -32,7 +32,7 @@ struct PermissionsSettingsView: View {
     let permissions: PermissionsService
 
     var body: some View {
-        SettingsPane(height: 300) {
+        SettingsPane(height: 420) {
             Section {
                 PermissionsPanel(permissions: permissions)
                     .padding(.vertical, SnippySpacing.xs)

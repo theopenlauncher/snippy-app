@@ -24,8 +24,13 @@ struct CaptureSettingsView: View {
     @AppStorage(PreferenceKey.captureDelay) private var delay = CaptureDelay.defaultSeconds
     @AppStorage(PreferenceKey.combineAllDisplays) private var combineAllDisplays = false
 
+    @AppStorage(PreferenceKey.scrollCaptureAutomatic) private var scrollAutomatically = true
+    @AppStorage(PreferenceKey.scrollCaptureMaxHeight) private var scrollMaxPixels = ScrollCaptureLimit.defaultPixels
+
+    let permissions: PermissionsService
+
     var body: some View {
-        SettingsPane(height: 560) {
+        SettingsPane(height: 700) {
             Section {
                 Toggle("Open in a Snippy window", isOn: $show)
                 if show {
@@ -86,6 +91,22 @@ struct CaptureSettingsView: View {
                 }
             }
 
+            Section("Scrolling capture") {
+                VStack(alignment: .leading, spacing: SnippySpacing.xs) {
+                    Toggle("Scroll automatically", isOn: $scrollAutomatically)
+                    HelpText(scrollHelp)
+                    if scrollAutomatically && !permissions.accessibilityGranted {
+                        Button("Allow Accessibility…") {
+                            permissions.requestAccessibility()
+                            SystemSettingsLink.accessibility.open()
+                        }
+                    }
+                }
+                Picker("Maximum length", selection: $scrollMaxPixels) {
+                    ForEach(ScrollCaptureLimit.options, id: \.self) { Text(ScrollCaptureLimit.title($0)).tag($0) }
+                }
+            }
+
             Section("Fullscreen capture") {
                 VStack(alignment: .leading, spacing: SnippySpacing.xs) {
                     Toggle("Combine all displays into one image", isOn: $combineAllDisplays)
@@ -95,6 +116,18 @@ struct CaptureSettingsView: View {
                 }
             }
         }
+        // Keeps the Accessibility status current while it's being granted in System Settings.
+        .onAppear { permissions.beginPolling() }
+        .onDisappear { permissions.endPolling() }
+    }
+
+    private var scrollHelp: String {
+        if !scrollAutomatically {
+            return "You scroll the content yourself; Snippy stitches it as you go. Press Return or Esc to finish."
+        }
+        return permissions.accessibilityGranted
+            ? "Snippy scrolls the selected area to the end, or until you press Return or Esc. Select only the part that scrolls for the cleanest result."
+            : "Needs Accessibility permission to send scroll events. Until it's allowed, you scroll and Snippy follows."
     }
 
     private var backgroundHelp: String {

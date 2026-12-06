@@ -72,6 +72,7 @@ final class AppEnvironment {
         case .repeatArea: captureCoordinator.perform(.repeatArea)
         case .captureActiveWindow: captureCoordinator.perform(.activeWindow)
         case .captureAnyWindow: captureCoordinator.perform(.anyWindow)
+        case .captureScrolling: captureCoordinator.perform(.scrolling)
         case .captureDelayed: captureCoordinator.perform(.delayed(seconds: preferences.captureDelaySeconds))
         case .recognizeText: captureCoordinator.perform(.recognizeText)
         }

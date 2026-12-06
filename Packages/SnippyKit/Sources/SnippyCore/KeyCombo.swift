@@ -102,6 +102,7 @@ public enum KeyCodes {
     public static let three: UInt32 = 0x14
     public static let four: UInt32 = 0x15
     public static let five: UInt32 = 0x17
+    public static let six: UInt32 = 0x16
     public static let grave: UInt32 = 0x32
 
     public static let returnKey: UInt32 = 0x24

@@ -23,6 +23,7 @@ Product scope comes from [`research/FEATURES.md`](research/FEATURES.md); the vis
 │     ├── Thumbnail/     ThumbnailController (after-capture preview, drag-out)                     │
 │     ├── Output/        ClipboardService · SaveService · ImageExportPipeline                      │
 │     ├── Viewer/        CaptureWindowController (M1 viewer → becomes Editor/ in M3)               │
+│     ├── ScrollCapture/ ScrollCaptureSession (frames + CGEvent scrolling) · ScrollCaptureHUD     │
 │     ├── Feedback/      ToastCenter (non-activating HUD panels)                                   │
 │     └── Settings/      SettingsWindowController (NSTabViewController) + SwiftUI tabs             │
 │                                                                                                 │
@@ -31,7 +32,7 @@ Product scope comes from [`research/FEATURES.md`](research/FEATURES.md); the vis
 │  Packages/SnippyKit (Swift package, macOS 14+, Swift 6 language mode)                           │
 │     ├── SnippyCore    pure logic, no UI: geometry & coordinate transforms, KeyCombo, filename   │
 │     │                 templates & timecodes, preferences keys/defaults, capture configuration,  │
-│     │                 image encoding (ImageIO), image scaling. Fully unit-tested.               │
+│     │                 image encoding (ImageIO), image scaling, scroll stitching. Unit-tested.   │
 │     └── SnippyDesign  design tokens (colour, type, spacing, radius, motion) and reusable        │
 │                       SwiftUI components (StatusBadge, KeycapView, Readout, ToastView, …)       │
 └─────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -46,8 +47,6 @@ package target, OS integration in the app):
 | `SnippyRender` (package) | M3 | Core Graphics renderer for annotations and export; effects (pixelate, blur, erase) |
 | `Editor/` (app) | M3 | Editor window, canvas NSView, tools, properties panel |
 | `SnippyVision` (package) | M4 | OCR (Vision text), QR decoding, text masks for Blur/Erase Text |
-| `SnippyStitch` (package) | M4 | Scrolling-capture frame alignment & stitching (pure, fixture-tested) |
-| `ScrollCapture/` (app) | M4 | SCStream frames + CGEvent scrolling, progress HUD |
 | `Pin/`, `History/`, `Automation/` (app) | M5 | Pinned windows, history store/browser, URL scheme & App Intents |
 
 ### Dependency rules
@@ -144,6 +143,33 @@ OverlayResult ─► .area(rect)    → RegionCompositor crops/stitches the froz
 - **Window snapping/picking** uses the window list read before the overlay appears, so it matches
   the frozen picture.
 
+### 3.2 Scrolling capture (M4)
+
+```
+Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region on one display)
+            ├─ ScrollCaptureHUD: accent frame just outside the region (click-through) + controls
+            ├─ RegionFrameSource: SCScreenshotManager with sourceRect, Snippy's app excluded, no cursor
+            ├─ automatic (Accessibility): pointer parked at the region's right edge, CGEvent pixel
+            │     scroll ≈ 60 % of the scrolling band, wait until two frames agree, stitch, repeat
+            └─ manual: capture every ~110 ms while the user scrolls
+                  │
+                  ▼
+        ScrollStitcher (SnippyCore, pure): RowSignature (FNV hash per pixel row, scroll-bar
+        columns ignored) → sticky edges (rows identical in place) → ScrollOffsetFinder (best
+        row-shift within the band, ≤10 % mismatches tolerated, expected distance breaks ties)
+        → keeps only newly revealed rows; header from the first frame, footer from the last
+```
+
+- **One display.** The region is clipped to the display holding most of it.
+- **Snippy never activates.** Return / Esc / keypad Enter are grabbed with temporary Carbon
+  hotkeys for the session (`HotkeyCenter.registerTemporary`), so the captured app stays frontmost.
+- **Ending automatically:** two scrolls with no movement (end of content), the maximum length
+  (`ScrollCaptureLimit`), or three frames that couldn't be lined up. A frame that overshoots is
+  undone with a reverse scroll and the step halves. If the first scroll doesn't move content down,
+  the direction flips once (in case synthetic events are inverted).
+- **Limits:** a region that contains a non-scrolling sidebar *beside* scrolling content won't line
+  up (rows are compared whole); select only the part that scrolls.
+
 ---
 
 ## 4. Permissions
@@ -153,7 +179,7 @@ OverlayResult ─► .area(rect)    → RegionCompositor crops/stitches the froz
 | Permission | Check | Request | Needed for |
 |---|---|---|---|
 | Screen Recording | `CGPreflightScreenCaptureAccess()` | `CGRequestScreenCaptureAccess()` then deep link to System Settings | Every capture |
-| Accessibility | `AXIsProcessTrusted()` | `AXIsProcessTrustedWithOptions(prompt: true)` | Scrolling capture (posting scroll events), M4 |
+| Accessibility (optional) | `AXIsProcessTrusted()` | `AXIsProcessTrustedWithOptions(prompt: true)` | Automatic scrolling in scrolling capture (posting scroll events); without it the user scrolls |
 
 - The onboarding window polls status once per second while visible, so it updates the moment the
   user flips a switch in System Settings.

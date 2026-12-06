@@ -12,6 +12,8 @@ public enum CaptureKind: String, Sendable, Codable, CaseIterable {
     case area
     /// A single window, captured whole even if other windows cover it.
     case window
+    /// A region scrolled through and stitched into one tall image.
+    case scrolling
 }
 
 /// A finished capture plus the context needed to export it correctly.

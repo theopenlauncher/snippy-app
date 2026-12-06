@@ -22,12 +22,13 @@ enum SnapshotRenderer {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let surfaces: [(String, AnyView)] = [
             ("settings-general", AnyView(GeneralSettingsView(environment: environment))),
-            ("settings-capture", AnyView(CaptureSettingsView())),
+            ("settings-capture", AnyView(CaptureSettingsView(permissions: environment.permissions))),
             ("settings-output", AnyView(OutputSettingsView())),
             ("settings-shortcuts", AnyView(ShortcutsSettingsView(hotkeys: environment.hotkeys))),
             ("settings-permissions", AnyView(PermissionsSettingsView(permissions: environment.permissions))),
             ("settings-about", AnyView(AboutSettingsView())),
             ("onboarding", AnyView(OnboardingWindowController.previewContent(environment: environment))),
+            ("scroll-capture-controls", AnyView(ScrollCaptureControls.preview())),
         ]
         for (name, view) in surfaces {
             for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
