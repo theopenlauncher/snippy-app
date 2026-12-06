@@ -194,7 +194,7 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
   the user has been asked), which starts a new instance once this one has quit.
 - **Location check:** if the app runs from outside `/Applications` or `~/Applications` (e.g. a DMG,
   Downloads or DerivedData), onboarding warns that permissions and login items may attach to the
-  wrong copy — the most common Shottr FAQ failure.
+  wrong copy — the most common cause of permissions that seem to reset.
 
 ---
 
@@ -226,7 +226,7 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 - **Saving:** `SaveService` resolves the folder (default `~/Pictures/Snippy`, created on demand),
   renders the filename from the template (`FilenameTemplate`, tokens such as `%Y %m %d %H %M %S %t
   %n`), avoids overwriting by appending ` 2`, ` 3`, …, and reports errors with actionable messages.
-  Filename templates are **free** in Snippy (paid in Shottr).
+  Filename templates are a free, built-in feature.
 
 ---
 
@@ -273,7 +273,7 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 | D5 | **Local Swift package for testable logic** | `swift test` runs fast without the app host; enforces the UI/logic boundary | Easy |
 | D6 | **Bundle identifier `xyz.elipseday.snippy`, product name `Snippy`** | Screen Recording grants are tied to the identifier + signature, so it is fixed before the first release | Hard after release |
 | D7 | **Signing configured via optional `Config/Local.xcconfig`** (git-ignored) | Contributors build ad-hoc signed with no Apple account; maintainers sign with their Developer ID locally/CI. Ad-hoc builds lose Screen Recording permission on every rebuild — documented in README | Easy |
-| D8 | **Frozen-screen overlay as the only area selector (M2)** | One good selector that handles Spaces and fullscreen apps, instead of Shottr's Advanced + Legacy pair | Medium |
+| D8 | **Frozen-screen overlay as the only area selector (M2)** | One good selector that handles Spaces and fullscreen apps, instead of separate advanced and legacy selectors | Medium |
 | D9 | **No hosted cloud** | Uploads (M5+) will be S3-compatible only; no Snippy servers, accounts or telemetry | — |
 | D10 | **Overlay panels never activate Snippy** | Keeps the target app's appearance (active title bar, open menus) in the frozen image and avoids Space switches over fullscreen apps. Cost: cursor can't be hidden, so precision mode warps the real cursor instead of drawing a custom one; the overlay's crosshair cursor (`OverlayCursor`) only shows because Snippy opts into the `SetsCursorInBackground` window-server property | Easy |
 | D11 | **Delayed capture chooses the area/window first, then counts down and captures it live** | You pick exactly what to keep up front, then have the countdown to open menus/hover states inside it | Easy |

@@ -19,7 +19,7 @@ and this document disagree, fix one of them in the same change.
 2. **Native before novel.** Use standard macOS controls, menus, window behaviour, keyboard
    conventions and system materials. Custom UI is reserved for surfaces macOS has no equivalent
    for (capture overlay, canvas, readouts, toasts).
-3. **Fast hands, visible depth.** Keep Shottr-style single-key power, but never make it the *only*
+3. **Fast hands, visible depth.** Keep fast single-key power, but never make it the *only*
    way in. Every shortcut is discoverable from a tooltip, a menu item, a key-hint bar or the
    shortcut sheet.
 4. **Calm voice.** Plain, short, friendly copy. No nags, no jokes at the user's expense, no
@@ -234,7 +234,7 @@ Granted, `exclamationmark.triangle.fill` Needs attention, `xmark.circle.fill` No
 - The **menu-bar glyph** is a custom template image (four viewfinder corners around a dot), drawn
   in code so it renders crisply at any scale and adapts to light/dark menu bars. It briefly pulses
   after a capture, copy or save.
-- No Shottr icons, artwork or mascot are used or imitated.
+- All icons and artwork are original to Snippy.
 
 ---
 

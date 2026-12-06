@@ -371,7 +371,7 @@ final class OverlayCanvasView: NSView {
         }
     }
 
-    /// A short legend of the overlay's keys — Shottr keeps these hidden; Snippy shows them.
+    /// A short legend of the overlay's keys, so they're discoverable instead of hidden.
     private func drawHintBar() {
         guard let controller else { return }
         let keyAttributes: [NSAttributedString.Key: Any] = [

@@ -159,7 +159,7 @@ before marking these ✅.
 | ⬜ Esc action (copy / save on close), ⌘C copies selection only | B3 |
 | ⬜ Open file / Open from clipboard / drag-in / Open With (PNG, JPEG, GIF, HEIC, TIFF) | A10 |
 | ⬜ Auto format (PNG vs JPEG heuristic) | G2 |
-| ⬜ URL scheme `snippy://` (opt-in) mirroring Shottr's verbs + `?then=` | I6 |
+| ⬜ URL scheme `snippy://` (opt-in) with capture verbs + `?then=` | I6 |
 | ⬜ App Intents / Shortcuts actions | I6 |
 | ⬜ Uploads to S3-compatible storage (SigV4, presigned links, Keychain) | G5 |
 | ⬜ Print, Services | G6, G7 |

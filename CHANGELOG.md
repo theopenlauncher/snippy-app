@@ -16,6 +16,10 @@ All notable changes to Snippy are documented here. The format follows
   toast confirms it if the window is closed. **Relaunch Snippy** now only appears after you've been
   asked for permission, as a fallback.
 
+### Documentation
+- Rewrote the README: full feature overview, default shortcuts, installation, permissions and
+  privacy, and screenshots of the app in light and dark appearance (`docs/images/`).
+
 ## [0.2.5] — 2026-12-06
 
 ### Added
@@ -128,5 +132,6 @@ separate 0.1.0 release.
 - Template Xcode project `snippy-app.xcodeproj` replaced by `Snippy.xcodeproj`; bundle identifier is
   now `xyz.elipseday.snippy` and the product name `Snippy`.
 
-[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.0...v0.2.6
 [0.2.0]: https://github.com/theopenlauncher/snippy-app/releases/tag/v0.2.0
