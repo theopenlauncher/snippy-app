@@ -6,6 +6,17 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-08
+
+### Fixed
+- Scrolling capture now stitches the scrolled content instead of returning only the selected area.
+  Frames were compared pixel for pixel, but captures of the same content are rarely bit-identical
+  once it has moved, so no frame ever lined up. Rows are now compared with a small tolerance.
+- A sidebar or window edge inside the selection no longer stops scrolling capture from lining up
+  frames.
+- Scrolling capture no longer reverses direction after a single frame it couldn't line up; it only
+  flips when the content actually moved the wrong way.
+
 ## [0.2.6] — 2026-12-06
 
 ### Changed
@@ -132,6 +143,7 @@ separate 0.1.0 release.
 - Template Xcode project `snippy-app.xcodeproj` replaced by `Snippy.xcodeproj`; bundle identifier is
   now `xyz.elipseday.snippy` and the product name `Snippy`.
 
-[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.0...v0.2.6
 [0.2.0]: https://github.com/theopenlauncher/snippy-app/releases/tag/v0.2.0

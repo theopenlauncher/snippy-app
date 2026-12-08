@@ -175,14 +175,23 @@ final class ScrollCaptureSession {
                 directionConfirmed = true
                 idle = 0
                 model.status = .scrolling
-            case .unchanged where !directionConfirmed, .lost where !directionConfirmed:
-                // Some setups invert synthetic scroll events. Try the other way once.
+            case .reversed where !directionConfirmed:
+                // Some setups invert synthetic scroll events: the content moved up. Go the other
+                // way from now on (the next step passes the reference frame again).
                 direction = -direction
                 directionConfirmed = true
-                if step == .lost { await Self.postScroll(points: points * direction, at: target) }
+            case .unchanged where !directionConfirmed:
+                // Nothing moved: either already at the end, or scroll events are inverted and it's
+                // at the top. Try the other way once.
+                direction = -direction
+                directionConfirmed = true
             case .unchanged:
                 idle += 1
                 if idle >= 2 { return } // reached the end
+            case .reversed:
+                // The content jumped back up on its own. The next step down passes the reference again.
+                lost += 1
+                if lost >= 3 { return }
             case .lost:
                 // Too far for the frames to overlap (the app scrolled more than asked). Go back,
                 // and take smaller steps from now on.
@@ -210,7 +219,7 @@ final class ScrollCaptureSession {
             update(from: stitcher)
             switch step {
             case .appended: model.status = .following
-            case .unchanged: break
+            case .unchanged, .reversed: break // scrolling back up a little is fine
             case .lost: model.status = .lostTrack
             case .reachedLimit:
                 model.status = .reachedLimit
@@ -230,7 +239,9 @@ final class ScrollCaptureSession {
             try await Task.sleep(for: .milliseconds(70))
             let next = try await source.capture()
             let nextSignature = await Self.signature(of: next, using: stitcher)
-            if let nextSignature, nextSignature == signature { return (next, nextSignature) }
+            if let nextSignature, let signature, nextSignature.isSimilar(to: signature) {
+                return (next, nextSignature)
+            }
             frame = next
             signature = nextSignature
         }

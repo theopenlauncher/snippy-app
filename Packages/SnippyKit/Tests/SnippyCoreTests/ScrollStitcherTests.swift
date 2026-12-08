@@ -174,4 +174,61 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertEqual(ScrollCaptureLimit.sanitized(12_345), ScrollCaptureLimit.defaultPixels)
         XCTAssertEqual(ScrollCaptureLimit.sanitized(40_000), 40_000)
     }
+
+    // MARK: - Real-world frames
+
+    /// Adds ±1 noise to every channel, like dithering or colour conversion does to a real capture:
+    /// the same content is no longer bit-identical from one frame to the next.
+    private func noisy(_ rows: [[UInt32]], seed: UInt32) -> [[UInt32]] {
+        var state = seed
+        func jitter(_ channel: UInt32) -> UInt32 {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            let delta = Int((state >> 16) % 3) - 1
+            return UInt32(min(max(Int(channel) + delta, 0), 255))
+        }
+        return rows.map { row in
+            row.map { pixel in
+                0xFF00_0000 | jitter((pixel >> 16) & 0xFF) << 16 | jitter((pixel >> 8) & 0xFF) << 8 | jitter(pixel & 0xFF)
+            }
+        }
+    }
+
+    func testStitchesFramesThatAreNotBitIdentical() {
+        let page = pageRows(500)
+        let viewport = 120
+        let positions = [0, 50, 113, 170, 240, 300, 350, 380]
+        let frames = positions.enumerated().map { index, position in
+            image(noisy(Array(page[position..<(position + viewport)]), seed: UInt32(index + 1)))
+        }
+        var stitcher = ScrollStitcher(firstFrame: frames[0], maxHeight: 10_000)!
+        XCTAssertEqual(stitcher.add(image(noisy(Array(page[0..<viewport]), seed: 99))), .unchanged)
+        for (frame, position) in zip(frames.dropFirst(), positions.dropFirst()) {
+            XCTAssertNotEqual(stitcher.add(frame), .lost, "lost at \(position)")
+        }
+        XCTAssertEqual(stitcher.makeImage()?.height, 380 + viewport)
+    }
+
+    func testStaticSidebarInSelectionIsIgnored() {
+        // The selection covers a sidebar that stays put beside the content that scrolls.
+        let page = pageRows(500)
+        let sidebar = pageRows(100, seed: 77).map { Array($0.prefix(12)) }
+        let viewport = 100
+        func frame(_ position: Int) -> CGImage {
+            image((0..<viewport).map { row in sidebar[row] + Array(page[position + row].prefix(width - 12)) })
+        }
+        var stitcher = ScrollStitcher(firstFrame: frame(0), maxHeight: 10_000)!
+        for position in [40, 95, 150, 210] {
+            XCTAssertNotEqual(stitcher.add(frame(position)), .lost, "lost at \(position)")
+        }
+        XCTAssertEqual(stitcher.makeImage()?.height, 210 + viewport)
+    }
+
+    func testScrollingTheWrongWayIsReported() {
+        let page = pageRows(400)
+        let viewport = 100
+        var stitcher = ScrollStitcher(firstFrame: frame(page: page, position: 150, viewport: viewport), maxHeight: 10_000)!
+        XCTAssertEqual(stitcher.add(frame(page: page, position: 90, viewport: viewport)), .reversed)
+        XCTAssertFalse(stitcher.hasScrolled)
+        XCTAssertEqual(stitcher.add(frame(page: page, position: 200, viewport: viewport)), .appended(rows: 50))
+    }
 }

@@ -154,10 +154,13 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
             └─ manual: capture every ~110 ms while the user scrolls
                   │
                   ▼
-        ScrollStitcher (SnippyCore, pure): RowSignature (FNV hash per pixel row, scroll-bar
-        columns ignored) → sticky edges (rows identical in place) → ScrollOffsetFinder (best
-        row-shift within the band, ≤10 % mismatches tolerated, expected distance breaks ties)
-        → keeps only newly revealed rows; header from the first frame, footer from the last
+        ScrollStitcher (SnippyCore, pure): RowSignature (mean brightness of ≤64 vertical strips
+        per pixel row, scroll-bar columns ignored; rows match within ±4 levels, since captures of
+        the same content aren't bit-identical once it moves) → sticky edges (rows unchanged in
+        place) → ScrollOffsetFinder (strips that didn't change are left out; best row-shift
+        within the band, ≤10 % mismatches tolerated, expected distance breaks ties; a shift the
+        other way is reported as `reversed`) → keeps only newly revealed rows; header from the
+        first frame, footer from the last
 ```
 
 - **One display.** The region is clipped to the display holding most of it.
@@ -165,10 +168,10 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
   hotkeys for the session (`HotkeyCenter.registerTemporary`), so the captured app stays frontmost.
 - **Ending automatically:** two scrolls with no movement (end of content), the maximum length
   (`ScrollCaptureLimit`), or three frames that couldn't be lined up. A frame that overshoots is
-  undone with a reverse scroll and the step halves. If the first scroll doesn't move content down,
-  the direction flips once (in case synthetic events are inverted).
-- **Limits:** a region that contains a non-scrolling sidebar *beside* scrolling content won't line
-  up (rows are compared whole); select only the part that scrolls.
+  undone with a reverse scroll and the step halves. If the first scroll moves content up, or
+  doesn't move it at all, the direction flips once (in case synthetic events are inverted).
+- **Static strips:** a non-scrolling sidebar or window edge *beside* the scrolling content is
+  ignored when lining frames up, but it is kept in the image, so it repeats down the result.
 
 ---
 
