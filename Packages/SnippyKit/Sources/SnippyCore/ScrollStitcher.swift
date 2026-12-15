@@ -14,28 +14,22 @@ public struct RowSignature: Sendable {
     static let precision: Int32 = 4
     /// Two strips match when their mean brightness differs by at most this (4 of 255 levels).
     static let tolerance: Int32 = 4 * precision
-    /// A row whose strips span less than this (8 levels) is treated as flat.
-    static let detailThreshold: Int32 = 8 * precision
     /// Upper bound on strips per row. More is more selective but slower to compare.
     static let maxBuckets = 64
+    /// Pixels read per strip and row. Content only moves vertically, so reading the same few
+    /// columns in every frame is as good as reading all of them, and several times faster.
+    static let samplesPerBucket = 8
 
     /// Strip means, row-major (`count × buckets`), in `precision` steps.
     let levels: [Int32]
     public let buckets: Int
-    /// `false` for rows of one flat colour. They match anywhere, so they prove nothing.
-    public let detailed: [Bool]
-
-    public var count: Int { detailed.count }
+    public let count: Int
 
     init(levels: [Int32], buckets: Int) {
         precondition(buckets > 0 && levels.count % buckets == 0)
         self.levels = levels
         self.buckets = buckets
-        let rows = levels.count / buckets
-        detailed = (0..<rows).map { row in
-            let slice = levels[(row * buckets)..<((row + 1) * buckets)]
-            return (slice.max()! - slice.min()!) > Self.detailThreshold
-        }
+        count = levels.count / buckets
     }
 
     /// - Parameter ignoringTrailingColumns: pixels at the right edge left out of the profile.
@@ -56,11 +50,12 @@ public struct RowSignature: Sendable {
         let rowLength = context.bytesPerRow / 4
         let columns = max(1, width - min(max(ignoringTrailingColumns, 0), width - 1))
         let buckets = min(Self.maxBuckets, columns)
-        var bucketOf = [Int](repeating: 0, count: columns)
+        let step = max(1, columns / (buckets * Self.samplesPerBucket))
+        var samples: [(column: Int, bucket: Int)] = []
         var bucketWidth = [Int32](repeating: 0, count: buckets)
-        for column in 0..<columns {
+        for column in stride(from: 0, to: columns, by: step) {
             let bucket = column * buckets / columns
-            bucketOf[column] = bucket
+            samples.append((column, bucket))
             bucketWidth[bucket] += 1
         }
 
@@ -71,10 +66,10 @@ public struct RowSignature: Sendable {
         for row in 0..<height {
             let start = pixels + row * rowLength
             for index in 0..<buckets { sums[index] = 0 }
-            for column in 0..<columns {
+            for (column, bucket) in samples {
                 let pixel = start[column]
                 let red = Int32((pixel >> 16) & 0xFF), green = Int32((pixel >> 8) & 0xFF), blue = Int32(pixel & 0xFF)
-                sums[bucketOf[column]] += (red * 77 + green * 150 + blue * 29) >> 8
+                sums[bucket] += (red * 77 + green * 150 + blue * 29) >> 8
             }
             let base = row * buckets
             for index in 0..<buckets {
@@ -95,162 +90,156 @@ public struct RowSignature: Sendable {
         }
     }
 
-    /// Whether `row` of `self` matches `otherRow` of `other`, comparing only the strips in `mask`.
-    static func rowsMatch(_ a: UnsafeBufferPointer<Int32>, _ rowA: Int, _ b: UnsafeBufferPointer<Int32>, _ rowB: Int,
-                          buckets: Int, mask: UnsafeBufferPointer<Bool>) -> Bool {
-        let baseA = rowA * buckets, baseB = rowB * buckets
-        for index in 0..<buckets where mask[index] {
-            if abs(a[baseA + index] - b[baseB + index]) > tolerance { return false }
-        }
-        return true
+    /// The share of strips (0…1) that differ from the same strip of `other`.
+    public func changedFraction(from other: RowSignature) -> Double {
+        guard count == other.count, buckets == other.buckets, !levels.isEmpty else { return 1 }
+        var changed = 0
+        for index in levels.indices where abs(levels[index] - other.levels[index]) > Self.tolerance { changed += 1 }
+        return Double(changed) / Double(levels.count)
     }
 }
 
 /// Finds how far content moved between two frames of the same region.
+///
+/// Only *cells* (one strip of one row) that changed in place count as evidence: whatever stayed put
+/// (sticky headers and footers, sidebars, window edges, blank margins) says nothing about scrolling.
+/// Of those, the ones on a vertical edge (text, borders, pictures) are sampled, and the shift that
+/// explains most of them wins. Parts that changed on their own (a translucent toolbar, a video, a
+/// hover effect) merely lower the score, instead of ruling out the right answer.
 public enum ScrollOffsetFinder {
 
-    /// The vertical distance, in pixel rows, that content inside `band` moved *up* from `previous`
-    /// to `next` (scrolling down), or `nil` if the two frames can't be lined up with confidence.
-    /// `0` means nothing moved.
-    ///
-    /// Rows outside `band` (sticky headers and footers) are ignored, and so are vertical strips
-    /// that didn't change at all (a sidebar or window edge next to the content that scrolls). A
-    /// few differing rows are tolerated (a blinking caret, an animated spinner). Among equally good
-    /// fits, the one closest to `expected` wins — that matters for repetitive content such as tables.
-    public static func offset(previous: RowSignature, next: RowSignature, band: Range<Int>,
-                              expected: Int? = nil) -> Int? {
-        guard previous.count == next.count, previous.buckets == next.buckets,
-              band.lowerBound >= 0, band.upperBound <= next.count, band.count > 0 else { return nil }
-        let size = band.count
-        // At least an eighth of the band must overlap for a match to count.
-        let minimumOverlap = max(4, size / 8)
-        let minimumMatches = min(4, size)
-        guard size >= minimumOverlap else { return nil }
+    public struct Match: Equatable, Sendable {
+        /// How many pixel rows the content moved up (scrolling down); negative if it moved down.
+        public let offset: Int
+        /// A row of the newer frame, away from sticky or translucent edges, that shows the same
+        /// content as row `seam + offset` of the older one: the place to join them.
+        public let seam: Int
+    }
 
-        let buckets = next.buckets
-        var mask = movingBuckets(previous: previous, next: next, band: band)
-        // Nothing changed inside the band: compare everything, so repetitive content can still be
-        // told apart by `expected` (and identical frames come out as 0).
-        if !mask.contains(true) { mask = [Bool](repeating: true, count: buckets) }
-        let detailed = detailedRows(of: next, mask: mask)
+    /// Share of the evidence a shift has to explain.
+    private static let minimumRatio = 0.55
+    private static let maximumSamples = 1_200
+    /// Fewer changed edge cells than this is a blinking caret, not scrolling.
+    private static let minimumSamples = 8
 
-        return previous.levels.withUnsafeBufferPointer { prev in
-            next.levels.withUnsafeBufferPointer { nextLevels in
-                mask.withUnsafeBufferPointer { mask in
-                    func match(_ previousRow: Int, _ nextRow: Int) -> Bool {
-                        RowSignature.rowsMatch(prev, previousRow, nextLevels, nextRow, buckets: buckets, mask: mask)
+    /// The vertical distance, in pixel rows, that content moved up from `previous` to `next`.
+    /// `0` means nothing moved, `nil` that the frames can't be lined up with confidence.
+    public static func offset(previous: RowSignature, next: RowSignature, expected: Int? = nil) -> Int? {
+        match(previous: previous, next: next, expected: expected)?.offset
+    }
+
+    /// Lines two frames up. Among equally good fits, the one closest to `expected` wins — that
+    /// matters for repetitive content such as tables.
+    public static func match(previous: RowSignature, next: RowSignature, expected: Int? = nil) -> Match? {
+        let rows = next.count, buckets = next.buckets
+        guard previous.count == rows, previous.buckets == buckets, rows > 4 else { return nil }
+        let tolerance = RowSignature.tolerance
+        let limit = rows - max(4, rows / 16)
+
+        return previous.levels.withUnsafeBufferPointer { prev -> Match? in
+            next.levels.withUnsafeBufferPointer { new -> Match? in
+                var changed = [Bool](repeating: false, count: rows * buckets)
+                var newEdges: [Int] = [], previousEdges: [Int] = []
+                var newEdge = changed, previousEdge = changed
+                for cell in 0..<(rows * buckets) where abs(new[cell] - prev[cell]) > tolerance {
+                    changed[cell] = true
+                    guard cell >= buckets else { continue }
+                    if abs(new[cell] - new[cell - buckets]) > tolerance {
+                        newEdge[cell] = true
+                        newEdges.append(cell)
                     }
+                    if abs(prev[cell] - prev[cell - buckets]) > tolerance {
+                        previousEdge[cell] = true
+                        previousEdges.append(cell)
+                    }
+                }
+                guard newEdges.count + previousEdges.count >= minimumSamples else {
+                    return Match(offset: 0, seam: 0)
+                }
+                let newSamples = sampled(newEdges), previousSamples = sampled(previousEdges)
+                let minimumPairs = max(minimumSamples, (newSamples.count + previousSamples.count) / 50)
 
-                    struct Fit { let offset: Int; let matches: Int; let ratio: Double }
-                    var fits: [Fit] = []
-
-                    for offset in 0...(size - minimumOverlap) {
-                        let overlap = size - offset
-                        let budget = max(1, overlap / 10)
-                        var matches = 0, mismatches = 0
-                        for row in band.lowerBound..<(band.upperBound - offset) {
-                            if match(row + offset, row) {
-                                if detailed[row] { matches += 1 }
-                            } else {
-                                mismatches += 1
-                                if mismatches > budget { break }
-                            }
+                // Score every shift, in both directions: index = offset + limit.
+                var ratios = [Double](repeating: 0, count: 2 * limit + 1)
+                var matches = [Int](repeating: 0, count: 2 * limit + 1)
+                let cells = rows * buckets
+                changed.withUnsafeBufferPointer { changed in
+                    for offset in -limit...limit {
+                        let shift = offset * buckets
+                        var pairs = 0, matched = 0
+                        for cell in newSamples {
+                            let other = cell + shift
+                            guard other >= 0, other < cells, changed[other] else { continue }
+                            pairs += 1
+                            if abs(new[cell] - prev[other]) <= tolerance { matched += 1 }
                         }
-                        guard mismatches <= budget, matches >= minimumMatches else { continue }
-                        fits.append(Fit(offset: offset, matches: matches,
-                                        ratio: Double(matches) / Double(matches + mismatches)))
-                    }
-
-                    guard let bestRatio = fits.map(\.ratio).max() else {
-                        // Nothing detailed to go on (e.g. a blank stretch of page). Trust the
-                        // expected distance if the frames agree with it.
-                        if let expected, expected > 0, expected <= size - minimumOverlap,
-                           (band.lowerBound..<(band.upperBound - expected)).allSatisfy({ match($0 + expected, $0) }) {
-                            return expected
+                        for other in previousSamples {
+                            let cell = other - shift
+                            guard cell >= 0, cell < cells, changed[cell] else { continue }
+                            pairs += 1
+                            if abs(new[cell] - prev[other]) <= tolerance { matched += 1 }
                         }
-                        return nil
+                        guard pairs >= minimumPairs else { continue }
+                        ratios[offset + limit] = Double(matched) / Double(pairs)
+                        matches[offset + limit] = matched
                     }
-                    let good = fits.filter { $0.ratio >= bestRatio - 0.02 }
-                    if let expected {
-                        return good.min { abs($0.offset - expected) < abs($1.offset - expected) }?.offset
-                    }
-                    // Without a hint, the fit with the most evidence (the largest overlap) wins.
-                    return good.max { $0.matches < $1.matches }?.offset
                 }
+
+                guard let best = ratios.max(), best >= minimumRatio else {
+                    // Nothing to go on, e.g. a blank stretch of page. Trust the expected distance
+                    // if the frames agree with it everywhere.
+                    if let expected, expected > 0, expected <= limit,
+                       (0..<((rows - expected) * buckets)).allSatisfy({
+                           abs(new[$0] - prev[$0 + expected * buckets]) <= tolerance
+                       }) {
+                        return Match(offset: expected, seam: (rows - expected) / 2)
+                    }
+                    return nil
+                }
+                // Close seconds count as equally good (repetitive content), but only if they're
+                // peaks of their own rather than the slope of a better fit next to them.
+                let good = ratios.indices.filter { index in
+                    guard ratios[index] >= best - 0.03 else { return false }
+                    return (max(0, index - 3)...min(ratios.count - 1, index + 3))
+                        .allSatisfy { ratios[$0] <= ratios[index] }
+                }
+                let chosen: Int?
+                if let expected {
+                    chosen = good.min { abs($0 - limit - expected) < abs($1 - limit - expected) }
+                } else {
+                    chosen = good.max { matches[$0] < matches[$1] }
+                }
+                guard let chosen else { return nil }
+                let offset = chosen - limit
+
+                // Join in the middle of the rows proven to show the same content.
+                let overlap = max(0, -offset)..<min(rows, rows - offset)
+                let shift = offset * buckets
+                let proven = overlap.filter { row in
+                    var pairs = 0, matched = 0
+                    for cell in (row * buckets)..<((row + 1) * buckets)
+                    where changed[cell] && changed[cell + shift] && (newEdge[cell] || previousEdge[cell + shift]) {
+                        pairs += 1
+                        if abs(new[cell] - prev[cell + shift]) <= tolerance { matched += 1 }
+                    }
+                    return pairs > 0 && matched * 5 >= pairs * 4
+                }
+                let seam = proven.isEmpty ? (overlap.lowerBound + overlap.upperBound) / 2 : proven[proven.count / 2]
+                return Match(offset: offset, seam: seam)
             }
         }
     }
 
-    /// How many rows at the top and at the bottom are the same in both frames — sticky headers,
-    /// toolbars and footers that stay put while the content between them scrolls. Each is capped
-    /// at `maxFraction` of the height so there's always a band left to scroll.
-    public static func staticEdges(previous: RowSignature, next: RowSignature,
-                                   maxFraction: Double = 0.4) -> (top: Int, bottom: Int) {
-        let count = min(previous.count, next.count)
-        guard previous.buckets == next.buckets else { return (0, 0) }
-        let cap = Int(Double(count) * maxFraction)
-        let all = [Bool](repeating: true, count: next.buckets)
-        return previous.levels.withUnsafeBufferPointer { a in
-            next.levels.withUnsafeBufferPointer { b in
-                all.withUnsafeBufferPointer { mask in
-                    func same(_ row: Int) -> Bool {
-                        RowSignature.rowsMatch(a, row, b, row, buckets: next.buckets, mask: mask)
-                    }
-                    var top = 0
-                    while top < cap, same(top) { top += 1 }
-                    var bottom = 0
-                    while bottom < cap, same(count - 1 - bottom) { bottom += 1 }
-                    return (top, bottom)
-                }
-            }
-        }
-    }
-
-    /// The vertical strips that changed between the two frames within `band`. Strips that stayed
-    /// the same (a sidebar, a window border, blank margins) carry no information about scrolling
-    /// and would stop the rest from lining up, so they're left out of the comparison.
-    static func movingBuckets(previous: RowSignature, next: RowSignature, band: Range<Int>) -> [Bool] {
-        let buckets = next.buckets
-        let threshold = max(1, band.count / 50)
-        var changed = [Int](repeating: 0, count: buckets)
-        previous.levels.withUnsafeBufferPointer { a in
-            next.levels.withUnsafeBufferPointer { b in
-                for row in band {
-                    let base = row * buckets
-                    for index in 0..<buckets where abs(a[base + index] - b[base + index]) > RowSignature.tolerance {
-                        changed[index] += 1
-                    }
-                }
-            }
-        }
-        return changed.map { $0 >= threshold }
-    }
-
-    /// Rows of `signature` with detail inside the strips in `mask`. With very few strips to look
-    /// at, the whole row decides.
-    static func detailedRows(of signature: RowSignature, mask: [Bool]) -> [Bool] {
-        let indices = mask.indices.filter { mask[$0] }
-        guard indices.count >= 4 else { return signature.detailed }
-        let buckets = signature.buckets
-        return (0..<signature.count).map { row in
-            let base = row * buckets
-            var low = Int32.max, high = Int32.min
-            for index in indices {
-                let value = signature.levels[base + index]
-                low = min(low, value)
-                high = max(high, value)
-            }
-            return high - low > RowSignature.detailThreshold
-        }
+    private static func sampled(_ cells: [Int]) -> [Int] {
+        guard cells.count > maximumSamples else { return cells }
+        return (0..<maximumSamples).map { cells[$0 * cells.count / maximumSamples] }
     }
 }
 
 /// Builds one tall image from successive frames of a region whose content scrolls (ARCHITECTURE.md
-/// §3.2). Frames are added as they're captured; only the newly revealed rows of each are kept, so
-/// memory stays close to the size of the final image.
-///
-/// Sticky headers and footers are detected on the first frame that moved and appear once: the
-/// header at the top (from the first frame) and the footer at the bottom (from the last).
+/// §3.2). Frames are added as they're captured. Each one replaces the image from its seam down, so
+/// the image always ends with the latest frame: sticky headers come from the first frame, sticky
+/// footers from the last, and translucent bars in between are never part of the result.
 public struct ScrollStitcher: @unchecked Sendable {
     // CGImage is immutable and safe to share across threads.
 
@@ -279,12 +268,12 @@ public struct ScrollStitcher: @unchecked Sendable {
     public private(set) var height: Int
     public private(set) var isFull = false
     /// Whether anything scrolled at all.
-    public var hasScrolled: Bool { edges != nil }
+    public private(set) var hasScrolled = false
 
-    private var reference: CGImage
     private var referenceSignature: RowSignature
-    private var edges: (top: Int, bottom: Int)?
-    private var slices: [CGImage] = []
+    /// Image row where the reference frame's first row sits.
+    private var origin = 0
+    private var slices: [CGImage]
 
     public init?(firstFrame: CGImage, maxHeight: Int, ignoredTrailingColumns: Int = 0) {
         guard let signature = RowSignature(image: firstFrame, ignoringTrailingColumns: ignoredTrailingColumns) else {
@@ -294,9 +283,9 @@ public struct ScrollStitcher: @unchecked Sendable {
         frameHeight = firstFrame.height
         self.maxHeight = max(maxHeight, firstFrame.height)
         self.ignoredTrailingColumns = ignoredTrailingColumns
-        reference = firstFrame
         referenceSignature = signature
         height = firstFrame.height
+        slices = [firstFrame]
     }
 
     /// The signature `add` compares with, computed the same way. Exposed so callers can tell
@@ -313,76 +302,51 @@ public struct ScrollStitcher: @unchecked Sendable {
               let signature = signature ?? self.signature(of: frame) else { return .lost }
         if signature.isSimilar(to: referenceSignature) { return .unchanged }
 
-        let candidateEdges = edges ?? ScrollOffsetFinder.staticEdges(previous: referenceSignature, next: signature)
-        let band = candidateEdges.top..<(frameHeight - candidateEdges.bottom)
-        guard let offset = ScrollOffsetFinder.offset(previous: referenceSignature, next: signature,
-                                                     band: band, expected: expectedOffset) else {
-            // Tell scrolling the wrong way apart from scrolling too far, so the caller can react.
-            if let back = ScrollOffsetFinder.offset(previous: signature, next: referenceSignature, band: band),
-               back > 0 {
-                return .reversed
-            }
-            return .lost
-        }
-        guard offset > 0 else {
-            // Only the content outside the band changed (e.g. a hover effect in the header).
-            reference = frame
-            referenceSignature = signature
-            return .unchanged
-        }
+        guard let match = ScrollOffsetFinder.match(previous: referenceSignature, next: signature,
+                                                   expected: expectedOffset) else { return .lost }
+        if match.offset < 0 { return .reversed }
+        // Something blinked, but nothing scrolled.
+        guard match.offset > 0 else { return .unchanged }
 
-        if edges == nil {
-            // First real movement: the sticky edges are now known, so the first frame can be cut.
-            edges = candidateEdges
-            let firstPart = frameHeight - candidateEdges.bottom
-            guard let head = Self.copyRows(of: reference, from: 0, count: firstPart) else { return .lost }
-            slices.append(head)
-            height = firstPart
-        }
-
-        let bottom = frameHeight - candidateEdges.bottom
-        let footer = candidateEdges.bottom
-        var rows = offset
-        // Leave room for the footer that's added at the end.
-        let room = maxHeight - footer - height
-        if rows >= room {
-            rows = max(room, 0)
-            isFull = true
-        }
-        if rows > 0, let slice = Self.copyRows(of: frame, from: bottom - offset, count: rows) {
-            slices.append(slice)
-            height += rows
-        }
-        reference = frame
+        let join = origin + match.offset + match.seam
+        let count = min(frameHeight - match.seam, maxHeight - join)
+        guard count > 0, let slice = Self.copyRows(of: frame, from: match.seam, count: count) else { return .lost }
+        let oldHeight = height
+        truncate(to: join)
+        slices.append(slice)
+        height = join + count
+        origin += match.offset
         referenceSignature = signature
-        return isFull ? .reachedLimit : .appended(rows: rows)
+        hasScrolled = true
+        isFull = height >= maxHeight
+        return isFull ? .reachedLimit : .appended(rows: height - oldHeight)
     }
 
-    /// Height of the part that scrolls (the frame minus sticky edges), once known.
-    public var scrollingBandHeight: Int { frameHeight - (edges.map { $0.top + $0.bottom } ?? 0) }
-
-    /// Final height including the footer that `makeImage` adds.
-    public var finalHeight: Int { height + (edges?.bottom ?? 0) }
+    /// Drops everything from image row `row` down.
+    private mutating func truncate(to row: Int) {
+        while height > row, let last = slices.popLast() {
+            let top = height - last.height
+            height = top
+            if top < row, let kept = last.cropping(to: CGRect(x: 0, y: 0, width: width, height: row - top)) {
+                slices.append(kept)
+                height = row
+            }
+        }
+    }
 
     /// The stitched image. Before anything scrolled, it's simply the first frame.
     public func makeImage() -> CGImage? {
-        guard let edges else { return reference }
-        var parts = slices
-        if edges.bottom > 0,
-           let footer = Self.copyRows(of: reference, from: frameHeight - edges.bottom, count: edges.bottom) {
-            parts.append(footer)
-        }
-        let total = parts.reduce(0) { $0 + $1.height }
-        let space = reference.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = RegionCompositor.makeContext(width: width, height: total, colorSpace: space) else {
+        guard hasScrolled, let first = slices.first else { return slices.first }
+        let space = first.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = RegionCompositor.makeContext(width: width, height: height, colorSpace: space) else {
             return nil
         }
         context.interpolationQuality = .none
         context.setBlendMode(.copy)
         var top = 0
-        for part in parts {
-            context.draw(part, in: CGRect(x: 0, y: total - top - part.height, width: width, height: part.height))
-            top += part.height
+        for slice in slices {
+            context.draw(slice, in: CGRect(x: 0, y: height - top - slice.height, width: width, height: slice.height))
+            top += slice.height
         }
         return context.makeImage()
     }

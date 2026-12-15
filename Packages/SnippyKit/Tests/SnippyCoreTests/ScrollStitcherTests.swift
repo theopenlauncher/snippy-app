@@ -56,36 +56,36 @@ final class ScrollStitcherTests: XCTestCase {
         let page = pageRows(400)
         let a = RowSignature(image: frame(page: page, position: 0, viewport: 120))!
         let b = RowSignature(image: frame(page: page, position: 45, viewport: 120))!
-        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b, band: 0..<120), 45)
+        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b), 45)
     }
 
     func testNoMovementIsZero() {
         let page = pageRows(200)
         let a = RowSignature(image: frame(page: page, position: 10, viewport: 100))!
-        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: a, band: 0..<100), 0)
+        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: a), 0)
     }
 
     func testJumpWithoutOverlapIsLost() {
         let page = pageRows(500)
         let a = RowSignature(image: frame(page: page, position: 0, viewport: 100))!
         let b = RowSignature(image: frame(page: page, position: 300, viewport: 100))!
-        XCTAssertNil(ScrollOffsetFinder.offset(previous: a, next: b, band: 0..<100))
+        XCTAssertNil(ScrollOffsetFinder.offset(previous: a, next: b))
     }
 
     func testScrollingUpIsNotMistakenForDown() {
         let page = pageRows(400)
         let a = RowSignature(image: frame(page: page, position: 100, viewport: 100))!
         let b = RowSignature(image: frame(page: page, position: 60, viewport: 100))!
-        XCTAssertNil(ScrollOffsetFinder.offset(previous: a, next: b, band: 0..<100))
+        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b), -40)
     }
 
     func testExpectedOffsetBreaksTiesInRepetitiveContent() {
-        // A page that repeats every 20 rows fits at 20, 40, 60…; the expected distance decides.
+        // A page that repeats every 20 rows scrolled by 50 fits at 10, 30, 50…; the expected distance decides.
         let unit = pageRows(20, seed: 7)
         let page = Array(repeating: unit, count: 20).flatMap { $0 }
         let a = RowSignature(image: frame(page: page, position: 0, viewport: 100))!
-        let b = RowSignature(image: frame(page: page, position: 60, viewport: 100))!
-        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b, band: 0..<100, expected: 58), 60)
+        let b = RowSignature(image: frame(page: page, position: 50, viewport: 100))!
+        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b, expected: 48), 50)
     }
 
     func testIgnoredTrailingColumnsHideScrollBar() {
@@ -95,17 +95,7 @@ final class ScrollStitcherTests: XCTestCase {
         for row in shifted.indices { for column in (width - 4)..<width { shifted[row][column] = 0xFF80_8080 } }
         let a = RowSignature(image: frame(page: page, position: 0, viewport: 100), ignoringTrailingColumns: 4)!
         let b = RowSignature(image: image(shifted), ignoringTrailingColumns: 4)!
-        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b, band: 0..<100), 30)
-    }
-
-    func testStaticEdges() {
-        let page = pageRows(300)
-        let header = pageRows(12, seed: 99), footer = pageRows(8, seed: 42)
-        let a = RowSignature(image: frame(page: page, position: 0, viewport: 100, header: header, footer: footer))!
-        let b = RowSignature(image: frame(page: page, position: 40, viewport: 100, header: header, footer: footer))!
-        let edges = ScrollOffsetFinder.staticEdges(previous: a, next: b)
-        XCTAssertEqual(edges.top, 12)
-        XCTAssertEqual(edges.bottom, 8)
+        XCTAssertEqual(ScrollOffsetFinder.offset(previous: a, next: b), 30)
     }
 
     // MARK: - Stitching
@@ -137,7 +127,7 @@ final class ScrollStitcherTests: XCTestCase {
         }
         let result = stitcher.makeImage()!
         XCTAssertEqual(rows(of: result), header + Array(page[0..<400]) + footer)
-        XCTAssertEqual(stitcher.finalHeight, result.height)
+        XCTAssertEqual(stitcher.height, result.height)
     }
 
     func testUnchangedAndLostFramesAreSkipped() {
@@ -230,5 +220,26 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertEqual(stitcher.add(frame(page: page, position: 90, viewport: viewport)), .reversed)
         XCTAssertFalse(stitcher.hasScrolled)
         XCTAssertEqual(stitcher.add(frame(page: page, position: 200, viewport: viewport)), .appended(rows: 50))
+    }
+
+    func testChangingHeaderAndAnimationDoNotStopStitching() {
+        // A translucent header looks different in every frame, and so does a video beside the text.
+        let page = pageRows(600)
+        let viewport = 100, header = 15
+        func frame(_ position: Int) -> CGImage {
+            var rows = Array(page[position..<(position + viewport)])
+            rows.replaceSubrange(0..<header, with: pageRows(header, seed: UInt32(position + 1_000)))
+            let video = pageRows(40, seed: UInt32(position + 5_000))
+            for row in 0..<40 { rows[40 + row].replaceSubrange(0..<12, with: video[row].prefix(12)) }
+            return image(rows)
+        }
+        var stitcher = ScrollStitcher(firstFrame: frame(0), maxHeight: 10_000)!
+        for position in stride(from: 50, through: 500, by: 50) {
+            XCTAssertEqual(stitcher.add(frame(position), expectedOffset: 50), .appended(rows: 50), "at \(position)")
+        }
+        let result = rows(of: stitcher.makeImage()!)
+        XCTAssertEqual(result.count, 600)
+        // Right of the video, everything below the first header is the page itself.
+        XCTAssertEqual(result[header...].map { Array($0[12...]) }, page[header...].map { Array($0[12...]) })
     }
 }

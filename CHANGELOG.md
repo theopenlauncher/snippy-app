@@ -6,6 +6,14 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Automatic scrolling capture keeps going to the end of the content. It now scrolls from the middle
+  of the selection (trying other spots if nothing moves there) instead of its right edge, no longer
+  turns around when the first scroll is slow to register, and recovers from frames it can't line up.
+- Scrolling capture keeps everything it scrolled past on pages with translucent or changing headers,
+  animations, videos or hover effects, which used to leave only the selected area.
+- Scrolling by hand is followed more closely, so faster scrolling no longer loses track.
+
 ## [0.3.0] — 2026-12-08
 
 ### Fixed

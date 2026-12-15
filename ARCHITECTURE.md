@@ -149,27 +149,26 @@ OverlayResult ─► .area(rect)    → RegionCompositor crops/stitches the froz
 Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region on one display)
             ├─ ScrollCaptureHUD: accent frame just outside the region (click-through) + controls
             ├─ RegionFrameSource: SCScreenshotManager with sourceRect, Snippy's app excluded, no cursor
-            ├─ automatic (Accessibility): pointer parked at the region's right edge, CGEvent pixel
-            │     scroll ≈ 60 % of the scrolling band, wait until two frames agree, stitch, repeat
-            └─ manual: capture every ~110 ms while the user scrolls
+            ├─ automatic (Accessibility): pointer parked mid-region (other spots are tried if nothing
+            │     scrolls there), CGEvent pixel scroll ≈ 50 % of the region, settle, stitch, repeat
+            └─ manual: capture every ~40 ms while the user scrolls
                   │
                   ▼
         ScrollStitcher (SnippyCore, pure): RowSignature (mean brightness of ≤64 vertical strips
-        per pixel row, scroll-bar columns ignored; rows match within ±4 levels, since captures of
-        the same content aren't bit-identical once it moves) → sticky edges (rows unchanged in
-        place) → ScrollOffsetFinder (strips that didn't change are left out; best row-shift
-        within the band, ≤10 % mismatches tolerated, expected distance breaks ties; a shift the
-        other way is reported as `reversed`) → keeps only newly revealed rows; header from the
-        first frame, footer from the last
+        per pixel row, scroll-bar columns ignored, ±4 levels tolerance) → ScrollOffsetFinder (only
+        strips that changed in place count; the shift explaining most of their edges wins, if it
+        explains ≥55 %; expected distance breaks ties; upward shifts are `reversed`) → the frame
+        replaces the image from a seam in the middle of the matching rows down, so the header comes
+        from the first frame and the footer from the last
 ```
 
 - **One display.** The region is clipped to the display holding most of it.
 - **Snippy never activates.** Return / Esc / keypad Enter are grabbed with temporary Carbon
   hotkeys for the session (`HotkeyCenter.registerTemporary`), so the captured app stays frontmost.
-- **Ending automatically:** two scrolls with no movement (end of content), the maximum length
-  (`ScrollCaptureLimit`), or three frames that couldn't be lined up. A frame that overshoots is
-  undone with a reverse scroll and the step halves. If the first scroll moves content up, or
-  doesn't move it at all, the direction flips once (in case synthetic events are inverted).
+- **Ending automatically:** three scrolls in a row with no movement (end of content), the maximum
+  length (`ScrollCaptureLimit`), or six frames in a row that couldn't be lined up. A frame that
+  overshoots is undone with a reverse scroll and the step halves. The direction flips once if the
+  first scroll moves content up, or if nothing moves at any of the spots tried.
 - **Static strips:** a non-scrolling sidebar or window edge *beside* the scrolling content is
   ignored when lining frames up, but it is kept in the image, so it repeats down the result.
 
