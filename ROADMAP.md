@@ -176,7 +176,7 @@ before marking these ✅.
 | ⬜ Accessibility audit (VoiceOver labels, keyboard-only flows, Increase Contrast, Reduce Motion) |
 | ⬜ Multi-monitor / mixed-DPI / Spaces / fullscreen-app test matrix |
 | ⬜ XCUITest suite for Settings and editor |
-| ⬜ Sparkle 2 updates with EdDSA-signed appcast (I7) |
+| 🟡 Sparkle 2 updates with EdDSA-signed appcast (I7): implemented; update from a published release pending |
 | ⬜ Developer ID signing, notarisation, DMG, checksums, GitHub Actions release workflow |
 | ⬜ Homebrew cask |
 

@@ -70,6 +70,7 @@ final class SettingsWindowController: NSWindowController {
         }
         environment.permissions.refresh()
         environment.launchAtLogin.refresh()
+        environment.updates.refresh()
         guard let window else { return }
         if !window.isVisible { window.center() }
         environment.activationPolicy.present(window)

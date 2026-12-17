@@ -1,11 +1,14 @@
 // Snippy app target settings shared by Debug and Release.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-MARKETING_VERSION = 0.3.1
-CURRENT_PROJECT_VERSION = 10
+MARKETING_VERSION = 0.3.2
+CURRENT_PROJECT_VERSION = 11
 
 PRODUCT_NAME = Snippy
 PRODUCT_BUNDLE_IDENTIFIER = xyz.elipseday.snippy
+
+// Sparkle keys; merged with the generated Info.plist.
+INFOPLIST_FILE = Config/Info.plist
 
 // Signing defaults: ad-hoc ("Sign to Run Locally") so anyone can build without an Apple account.
 // NOTE: ad-hoc builds lose Screen Recording permission on every rebuild because the code identity
@@ -15,5 +18,6 @@ CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 DEVELOPMENT_TEAM =
 ENABLE_HARDENED_RUNTIME = YES
+CODE_SIGN_ENTITLEMENTS = Config/Snippy.entitlements
 
 #include? "Local.xcconfig"

@@ -213,8 +213,8 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 - While a recorder is active, all hotkeys are temporarily unregistered so the user can re-record an
   existing combo.
 - **Decision: no third-party hotkey library.** `KeyboardShortcuts` (MIT) is excellent, but the
-  Carbon surface we need is ~150 lines, and avoiding the dependency keeps the build offline and
-  reproducible.
+  Carbon surface we need is ~150 lines, and avoiding the dependency keeps the attack
+  surface small.
 
 ---
 
@@ -271,7 +271,7 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 | D1 | **Minimum macOS 14 Sonoma** | `SCScreenshotManager` (14.0) for one-shot capture; avoids deprecated/removed `CGWindowListCreateImage`; Observation, modern SwiftUI | Medium — raising later is easy, lowering is hard |
 | D2 | **Not sandboxed; Hardened Runtime on** | GitHub distribution doesn't need the sandbox; avoids security-scoped bookmark friction for the save folder and future integrations. GPL-3.0 is widely considered incompatible with Mac App Store terms anyway. Code avoids private APIs so sandboxing remains possible | Medium |
 | D3 | **AppKit lifecycle + SwiftUI views** | Precise control over panels, levels, Spaces and activation policy; SwiftUI for Settings and panels | Low cost to keep |
-| D4 | **No third-party dependencies (for now)** | Offline, reproducible builds; small attack surface. Hotkeys via Carbon; launch-at-login via `SMAppService`. Sparkle (MIT) is the one dependency we expect to add, in M6, for updates | Easy |
+| D4 | **Sparkle is the only third-party dependency** | Small attack surface. Hotkeys via Carbon; launch-at-login via `SMAppService`. Safe self-updating is the one thing not worth writing ourselves; Sparkle is MIT-licensed, fetched with SwiftPM and pinned in `Package.resolved` | Easy |
 | D5 | **Local Swift package for testable logic** | `swift test` runs fast without the app host; enforces the UI/logic boundary | Easy |
 | D6 | **Bundle identifier `xyz.elipseday.snippy`, product name `Snippy`** | Screen Recording grants are tied to the identifier + signature, so it is fixed before the first release | Hard after release |
 | D7 | **Signing configured via optional `Config/Local.xcconfig`** (git-ignored) | Contributors build ad-hoc signed with no Apple account; maintainers sign with their Developer ID locally/CI. Ad-hoc builds lose Screen Recording permission on every rebuild — documented in README | Easy |
@@ -279,3 +279,4 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 | D9 | **No hosted cloud** | Uploads (M5+) will be S3-compatible only; no Snippy servers, accounts or telemetry | — |
 | D10 | **Overlay panels never activate Snippy** | Keeps the target app's appearance (active title bar, open menus) in the frozen image and avoids Space switches over fullscreen apps. Cost: cursor can't be hidden, so precision mode warps the real cursor instead of drawing a custom one; the overlay's crosshair cursor (`OverlayCursor`) only shows because Snippy opts into the `SetsCursorInBackground` window-server property | Easy |
 | D11 | **Delayed capture chooses the area/window first, then counts down and captures it live** | You pick exactly what to keep up front, then have the countdown to open menus/hover states inside it | Easy |
+| D12 | **Updates come from GitHub Releases through a signed appcast** | `System/UpdateService` reads `releases/latest/download/appcast.xml`, so there is no server to run. The feed and the zip are signed with an EdDSA key (private half in the maintainer's Keychain, public half in `Config/Info.plist`), which is what proves an update is genuine while builds are ad-hoc signed. Losing that key strands installed copies. Silent installs are off because an ad-hoc update can reset Screen Recording permission. Ad-hoc signing also needs the `disable-library-validation` entitlement to load Sparkle under the Hardened Runtime; drop it with a Developer ID | Hard after release |

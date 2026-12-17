@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keys Xcode can't generate from build settings. Xcode merges the rest (GENERATE_INFOPLIST_FILE).
+     SUEnableAutomaticChecks is left out on purpose: Sparkle then asks the user first. -->
+<plist version="1.0">
+<dict>
+	<key>SUFeedURL</key>
+	<string>https://github.com/theopenlauncher/snippy-app/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>QE7EZDB0SEx+yDOgwGqMe2WNV6m6xC7biAXq1sQbJCU=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+</dict>
+</plist>
