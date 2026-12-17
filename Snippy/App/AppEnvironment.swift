@@ -18,6 +18,7 @@ final class AppEnvironment {
     let saveService: SaveService
     let captureService: ScreenCaptureService
     let hotkeys: HotkeyCenter
+    let updates: UpdateService
 
     private(set) var captureCoordinator: CaptureCoordinator!
     private var statusItem: StatusItemController!
@@ -45,6 +46,7 @@ final class AppEnvironment {
         saveService = SaveService(preferences: preferences)
         captureService = ScreenCaptureService()
         hotkeys = HotkeyCenter(preferences: preferences)
+        updates = UpdateService()
     }
 
     func start() {
@@ -64,6 +66,13 @@ final class AppEnvironment {
         // waiting for a relaunch.
         permissions.onScreenRecordingGranted = { [weak self] in self?.screenRecordingWasGranted() }
         permissions.startWatching()
+
+        updates.onUpdateFound = { [weak self] version in
+            guard let self else { return }
+            toasts.show(ToastContent(symbol: "arrow.down.circle", title: "Snippy \(version) is available",
+                                     actionTitle: "View")) { [weak self] in self?.checkForUpdates() }
+        }
+        updates.start()
 
         if !preferences.hasCompletedOnboarding || !permissions.screenRecordingGranted {
             showOnboarding()
@@ -103,6 +112,11 @@ final class AppEnvironment {
             toasts.show(ToastContent(symbol: "checkmark.circle", title: "Screen Recording allowed",
                                      detail: "Snippy is ready to capture."))
         }
+    }
+
+    func checkForUpdates() {
+        activationPolicy.activate()
+        updates.checkForUpdates()
     }
 
     func showAbout() {

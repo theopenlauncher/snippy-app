@@ -13,7 +13,8 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         let launch = environment.launchAtLogin
-        SettingsPane(height: 285) {
+        let updates = environment.updates
+        SettingsPane(height: 465) {
             Section("Startup") {
                 Toggle("Open Snippy at login", isOn: Binding(
                     get: { launch.isEnabled || launch.requiresApproval },
@@ -27,6 +28,24 @@ struct GeneralSettingsView: View {
                 }
                 if let error = launch.lastError {
                     Text(error).font(SnippyFont.callout).foregroundStyle(SnippyColor.danger)
+                }
+            }
+
+            Section("Updates") {
+                VStack(alignment: .leading, spacing: SnippySpacing.xs) {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { updates.checksAutomatically },
+                        set: { updates.setChecksAutomatically($0) }))
+                    HelpText("Asks GitHub for the latest release about once a day. Nothing is installed without your OK.")
+                }
+                LabeledContent {
+                    Button("Check Now") { environment.checkForUpdates() }
+                } label: {
+                    if let lastCheck = updates.lastCheck {
+                        HelpText("Last checked \(lastCheck.formatted(date: .abbreviated, time: .shortened))")
+                    } else {
+                        HelpText("Not checked yet")
+                    }
                 }
             }
 

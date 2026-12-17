@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		5A1E00000000000000000033 /* SnippyCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E00000000000000000031 /* SnippyCore */; };
 		5A1E00000000000000000034 /* SnippyDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E00000000000000000032 /* SnippyDesign */; };
+		5A1E00000000000000000037 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E00000000000000000036 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -16,6 +17,8 @@
 		5A1E00000000000000000002 /* Snippy.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Snippy.xcconfig; sourceTree = "<group>"; };
 		5A1E00000000000000000003 /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = Local.xcconfig.example; sourceTree = "<group>"; };
 		5A1E00000000000000000004 /* SnippyKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = SnippyKit; sourceTree = "<group>"; };
+		5A1E00000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5A1E00000000000000000006 /* Snippy.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Snippy.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +36,7 @@
 			files = (
 				5A1E00000000000000000033 /* SnippyCore in Frameworks */,
 				5A1E00000000000000000034 /* SnippyDesign in Frameworks */,
+				5A1E00000000000000000037 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -62,6 +66,8 @@
 			children = (
 				5A1E00000000000000000002 /* Snippy.xcconfig */,
 				5A1E00000000000000000003 /* Local.xcconfig.example */,
+				5A1E00000000000000000005 /* Info.plist */,
+				5A1E00000000000000000006 /* Snippy.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -96,6 +102,7 @@
 			packageProductDependencies = (
 				5A1E00000000000000000031 /* SnippyCore */,
 				5A1E00000000000000000032 /* SnippyDesign */,
+				5A1E00000000000000000036 /* Sparkle */,
 			);
 			productName = Snippy;
 			productReference = 5A1E00000000000000000001 /* Snippy.app */;
@@ -127,6 +134,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				5A1E00000000000000000030 /* XCLocalSwiftPackageReference "Packages/SnippyKit" */,
+				5A1E00000000000000000035 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A1E00000000000000000021 /* Products */;
@@ -290,6 +298,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		5A1E00000000000000000035 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		5A1E00000000000000000031 /* SnippyCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -298,6 +317,11 @@
 		5A1E00000000000000000032 /* SnippyDesign */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SnippyDesign;
+		};
+		5A1E00000000000000000036 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A1E00000000000000000035 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

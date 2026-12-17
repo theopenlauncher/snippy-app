@@ -53,6 +53,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(makeItem("Settings…", #selector(showSettings), key: ","))
         menu.addItem(makeItem("About Snippy", #selector(showAbout)))
+        let updates = environment.updates
+        let updateTitle = updates.pendingVersion.map { "Update to Snippy \($0)…" } ?? "Check for Updates…"
+        let updateItem = makeItem(updateTitle, #selector(checkForUpdates))
+        updateItem.isEnabled = updates.canCheck
+        if updates.pendingVersion != nil {
+            updateItem.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: "Update available")
+        }
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(makeItem("Quit Snippy", #selector(quit), key: "q"))
     }
@@ -114,6 +122,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func showPermissions() { environment.showOnboarding() }
     @objc private func showSettings() { environment.showSettings() }
     @objc private func showAbout() { environment.showAbout() }
+    @objc private func checkForUpdates() { environment.checkForUpdates() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     // MARK: - Feedback

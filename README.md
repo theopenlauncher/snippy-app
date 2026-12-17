@@ -185,12 +185,19 @@ Shortcuts**.
 ### Download
 
 Builds are published on the [Releases page](https://github.com/theopenlauncher/snippy-app/releases).
-Signed and notarised builds with automatic updates are planned for the 1.0 release; until then, the
-most reliable way to run Snippy is to [build it from source](#building-from-source).
+Signed and notarised builds are planned for the 1.0 release; until then, the most reliable way to
+run Snippy is to [build it from source](#building-from-source).
 
 After installing, move **Snippy.app** to your **Applications** folder and open it from there.
 macOS ties permissions and login items to the copy of the app you run, so running it from
 Downloads or a disk image causes permissions to reset.
+
+### Updates
+
+From version 0.3.2, **Check for Updates…** in the menu-bar menu installs new versions from the
+Releases page. Snippy asks before it starts checking automatically; change that in **Settings →
+General → Updates**. Until builds are signed with a Developer ID, macOS may ask you to allow Screen
+Recording again after an update.
 
 ## Permissions and privacy
 
@@ -205,8 +212,9 @@ Snippy** in the setup window; some macOS versions apply the change only to a new
 the problem persists, make sure you are running the copy in `/Applications` and remove any old
 Snippy entries from the list in System Settings.
 
-**Privacy.** Snippy works entirely on your Mac. It has no accounts, sends no analytics, makes no
-network requests of its own and never uploads screenshots. Text and QR recognition run on-device.
+**Privacy.** Snippy works entirely on your Mac. It has no accounts, sends no analytics and never
+uploads screenshots. Text and QR recognition run on-device. Its only network requests are update
+checks and downloads from GitHub, made when you ask for them or after you allow automatic checks.
 
 ## Building from source
 
@@ -259,6 +267,23 @@ this way:
 build/DerivedData/Build/Products/Debug/Snippy.app/Contents/MacOS/Snippy --render-snapshots /tmp/snippy-snapshots
 ```
 
+### Releasing
+
+Maintainers only: this needs Snippy's private update key in the login Keychain.
+
+1. Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `Config/Snippy.xcconfig`. Sparkle
+   compares the second one, so it must go up every time.
+2. Write `docs/releases/v<version>.md`. It is also shown in the update window, so use plain Markdown.
+3. Run the script, which builds, signs and checks everything but uploads nothing:
+
+```bash
+scripts/release.sh
+```
+
+4. Publish a GitHub release with the zip **and** `appcast.xml` attached. Installed copies read
+   `releases/latest/download/appcast.xml`, so every latest release needs that file, and
+   pre-releases are never offered.
+
 ## Project layout
 
 ```
@@ -272,7 +297,7 @@ Snippy/                 App target: AppKit lifecycle and SwiftUI views (see ARCH
 Packages/SnippyKit/     SnippyCore (pure, tested logic) and SnippyDesign (design system)
 Config/                 Build settings and optional local signing config
 docs/                   Test checklists, release notes and README images
-scripts/                Asset generation
+scripts/                Release build and asset generation
 ```
 
 Further reading: [ARCHITECTURE.md](ARCHITECTURE.md) · [DESIGN.md](DESIGN.md) ·

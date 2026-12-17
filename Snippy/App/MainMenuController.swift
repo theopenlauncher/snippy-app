@@ -15,7 +15,7 @@ import AppKit
 }
 
 /// Builds the main menu shown while Snippy is a regular app (any window open, or Dock icon on).
-final class MainMenuController: NSObject {
+final class MainMenuController: NSObject, NSMenuItemValidation {
 
     let menu = NSMenu()
     private unowned let environment: AppEnvironment
@@ -56,6 +56,7 @@ final class MainMenuController: NSObject {
     private func appMenu() -> NSMenu {
         let menu = NSMenu(title: "Snippy")
         menu.addItem(item("About Snippy", #selector(showAbout), target: self))
+        menu.addItem(item("Check for Updates…", #selector(checkForUpdates), target: self))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(showSettings), ",", target: self))
         menu.addItem(.separator())
@@ -132,7 +133,12 @@ final class MainMenuController: NSObject {
 
     // MARK: - Actions
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(checkForUpdates) ? environment.updates.canCheck : true
+    }
+
     @objc private func showAbout() { environment.showAbout() }
+    @objc private func checkForUpdates() { environment.checkForUpdates() }
     @objc private func showSettings() { environment.showSettings() }
     @objc private func showShortcuts() { environment.showSettings(tab: .shortcuts) }
     @objc private func showOnboarding() { environment.showOnboarding() }
