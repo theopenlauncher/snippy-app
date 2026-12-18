@@ -52,7 +52,7 @@ had neither, so those items are 🟡 *implemented, awaiting a manual test* (chec
 | After-capture actions Show / Copy / Save (B1) | 🟡 | Logic unit-tested (preferences); end-to-end needs a capture |
 | Copy as PNG + TIFF (G1) | 🟡 | Encoder unit-tested; pasteboard write needs a capture |
 | Save: folder, PNG/JPEG/HEIC, Retina downscale, filename templates, no overwrite (G2) | 🟡 | Encoding, scaling, templates and unique naming unit-tested; file write needs a capture |
-| Capture viewer window (fit, zoom, crisp pixels, Copy/Save/Save As) | 🟡 | Interim until the M3 editor |
+| Capture viewer window (fit, zoom, crisp pixels, Copy/Save/Save As, cut out) | 🟡 | Interim until the M3 editor. Cut-out geometry unit-tested; the tool UI needs a manual test |
 | Global hotkeys (Carbon) + shortcut recorder (I4) | 🟡 | Recorder UI rendered; registration/trigger needs a manual test |
 | Launch at login via SMAppService (I3) | 🟡 | Best tested from `/Applications` |
 | Confirmation toasts (B4) + menu-bar glyph pulse | 🟡 | |

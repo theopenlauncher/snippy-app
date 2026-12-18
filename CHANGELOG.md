@@ -6,6 +6,16 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] — 2026-12-18
+
+### Added
+- **Cut out** in the capture window: two toolbar tools next to Copy, Save and Drag, Rectangle (hold
+  ⇧ for a square) and Freeform lasso. Select a part of the screenshot and press Return. The selected
+  band is removed across the full width, and what was above it is joined to what was below. Along
+  curved edges the leftover space is transparent. After a cut, drag either piece to pull them apart
+  and make the image taller. Cuts and moves can be undone and redone (⌘Z / ⇧⌘Z). Copy, Save and Drag
+  export the edited image.
+
 ## [0.3.2] — 2026-12-17
 
 ### Added
@@ -162,7 +172,8 @@ separate 0.1.0 release.
 - Template Xcode project `snippy-app.xcodeproj` replaced by `Snippy.xcodeproj`; bundle identifier is
   now `xyz.elipseday.snippy` and the product name `Snippy`.
 
-[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/theopenlauncher/snippy-app/compare/v0.2.6...v0.3.0

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Milestone 1 capture window: view, zoom, copy and save a capture. Milestone 3 replaces it with
-// the full editor (selection, crop, annotations); see ROADMAP.md.
+// Milestone 1 capture window: view, zoom, cut out, copy and save a capture. Milestone 3 replaces
+// it with the full editor (selection, crop, annotations); see ROADMAP.md.
 
 import AppKit
 import SnippyCore
@@ -12,10 +12,17 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     var onClose: (() -> Void)?
 
+    /// The capture as taken. Edits (cut-outs) live in `content`; exports use `exportCapture`.
     let capture: CapturedImage
     private unowned let environment: AppEnvironment
     private let scrollView = NSScrollView()
-    private let imageView: PixelImageView
+    private let canvas: CaptureCanvasView
+    /// What the window shows: the image, or the two pieces of the last cut.
+    private var content: CanvasContent
+    /// `capture` with the edits applied: what Copy, Save and Drag export.
+    private var exportCapture: CapturedImage
+    /// A cut is being computed.
+    private var isCutting = false
     private let readouts = ReadoutModel()
     private let dragExport: DragExport
 
@@ -25,9 +32,12 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     init(capture: CapturedImage, environment: AppEnvironment) {
         self.capture = capture
         self.environment = environment
-        imageView = PixelImageView(image: capture.image, pointSize: capture.pointSize)
+        content = .image(capture.image)
+        exportCapture = capture
+        canvas = CaptureCanvasView(scale: capture.scale)
         dragExport = DragExport(capture: capture, preferences: environment.preferences)
-        imageView.dragExport = dragExport
+        canvas.dragExport = dragExport
+        canvas.show(content)
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -40,14 +50,10 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.tabbingMode = .disallowed
         super.init(window: window)
         window.delegate = self
-        imageView.onDropped = { [weak self] in self?.dragDelivered() }
-
+        configureCanvas()
         configureScrollView()
         configureToolbar()
-        readouts.size = "\(Int(capture.pixelSize.width))×\(Int(capture.pixelSize.height)) px"
-        readouts.sizeDetail = capture.scale > 1
-            ? "\(Int(capture.pointSize.width))×\(Int(capture.pointSize.height)) pt · @\(Int(capture.scale))x"
-            : "Image size"
+        updateReadouts()
     }
 
     @available(*, unavailable)
@@ -57,7 +63,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     private func configureScrollView() {
         scrollView.contentView = CenteringClipView()
-        scrollView.documentView = imageView
+        scrollView.documentView = canvas
         scrollView.hasHorizontalScroller = true
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -91,6 +97,17 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
                                                name: NSScrollView.didEndLiveMagnifyNotification, object: scrollView)
     }
 
+    private func configureCanvas() {
+        canvas.onDropped = { [weak self] in self?.dragDelivered() }
+        canvas.onSelectionChanged = { [weak self] _ in self?.updateReadouts() }
+        canvas.onApply = { [weak self] in self?.applyCut() }
+        canvas.onExitTool = { [weak self] in self?.setTool(nil) }
+        canvas.onGapChanged = { [weak self] gap in
+            guard let self, case .split(let split, _) = content else { return }
+            setContent(.split(split, gap: gap), actionName: "Move Pieces")
+        }
+    }
+
     private func configureToolbar() {
         let toolbar = NSToolbar(identifier: "SnippyCaptureToolbar")
         toolbar.delegate = self
@@ -116,6 +133,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.setContentSize(contentSize)
         window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2, y: visible.midY - window.frame.height / 2))
         environment.activationPolicy.present(window)
+        window.makeFirstResponder(canvas)
         zoomToFit(nil)
     }
 
@@ -128,6 +146,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowWillClose(_ notification: Notification) {
         NotificationCenter.default.removeObserver(self)
+        window?.undoManager?.removeAllActions(withTarget: self)
         onClose?()
     }
 
@@ -145,7 +164,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     @objc func copyImage(_ sender: Any?) {
         Task {
-            if await environment.clipboard.copy(capture) {
+            if await environment.clipboard.copy(exportCapture) {
                 environment.pulseStatusItem()
                 environment.toasts.show(ToastContent(symbol: "doc.on.doc", title: "Screenshot copied"))
                 close() // the capture is on the clipboard; the window has done its job
@@ -159,7 +178,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func saveImage(_ sender: Any?) {
         Task {
             do {
-                let url = try await environment.saveService.save(capture)
+                let url = try await environment.saveService.save(exportCapture)
                 environment.pulseStatusItem()
                 environment.toasts.show(ToastContent(symbol: "square.and.arrow.down", title: "Screenshot saved",
                                                      detail: SaveService.displayPath(url), actionTitle: "Show in Finder")) {
@@ -175,7 +194,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func saveImageAs(_ sender: Any?) {
         Task {
             do {
-                if let url = try await environment.saveService.saveAs(capture, from: window) {
+                if let url = try await environment.saveService.saveAs(exportCapture, from: window) {
                     environment.pulseStatusItem()
                     environment.toasts.show(ToastContent(symbol: "square.and.arrow.down", title: "Screenshot saved",
                                                          detail: SaveService.displayPath(url)))
@@ -195,7 +214,8 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         scrollView.layoutSubtreeIfNeeded()
         // contentSize is the clip view's frame in window points, independent of magnification.
         let viewport = scrollView.contentSize
-        let fit = min(viewport.width / capture.pointSize.width, viewport.height / capture.pointSize.height)
+        let size = canvas.frame.size
+        let fit = min(viewport.width / max(size.width, 1), viewport.height / max(size.height, 1))
         setMagnification(min(1, fit))
     }
 
@@ -209,13 +229,90 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc private func magnificationChanged() {
         let magnification = scrollView.magnification
         readouts.zoom = "\(Int((magnification * 100).rounded()))%"
-        imageView.updateRendering(magnification: magnification, backingScale: window?.backingScaleFactor ?? capture.scale)
+        canvas.updateRendering(magnification: magnification, backingScale: window?.backingScaleFactor ?? capture.scale)
     }
 
     /// Moving the window between a Retina and a non-Retina display changes how many screen
     /// pixels the image covers, so the preview is resampled for the new screen.
     func windowDidChangeBackingProperties(_ notification: Notification) {
         magnificationChanged()
+    }
+
+    // MARK: - Cut out
+
+    @objc private func selectCutTool(_ sender: NSToolbarItem) {
+        let requested: CutOutTool = sender.itemIdentifier == Item.cutFreeform ? .freeform : .rectangle
+        // Clicking the active tool again puts it away.
+        setTool(canvas.tool == requested ? nil : requested)
+    }
+
+    private func setTool(_ tool: CutOutTool?) {
+        canvas.tool = tool
+        window?.toolbar?.selectedItemIdentifier = switch tool {
+        case .rectangle: Item.cutRectangle
+        case .freeform: Item.cutFreeform
+        case nil: nil
+        }
+        if tool != nil { window?.makeFirstResponder(canvas) }
+        updateReadouts()
+    }
+
+    /// Removes the selected band. The pieces of the previous cut are joined first, so each cut
+    /// works on what is on screen.
+    private func applyCut() {
+        guard !isCutting, !canvas.selection.isEmpty else { return }
+        let scale = capture.scale
+        let polygon = canvas.selection.map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
+        let base = exportCapture.image
+        isCutting = true
+        Task {
+            let split = await Task.detached(priority: .userInitiated) { CutOut.split(base, removing: polygon) }.value
+            isCutting = false
+            guard let split else {
+                NSSound.beep() // nothing to remove, or nothing would be left
+                return
+            }
+            if split.hasTwoPieces {
+                setContent(.split(split, gap: 0), actionName: "Cut Out")
+            } else if let joined = split.joined(gap: 0) {
+                setContent(.image(joined), actionName: "Cut Out") // a cut at the top or bottom edge just trims
+            }
+            setTool(nil) // the new pieces can be dragged apart straight away
+        }
+    }
+
+    /// Shows `new` and makes it undoable.
+    private func setContent(_ new: CanvasContent, actionName: String) {
+        let old = content
+        content = new
+        canvas.show(new)
+        exportCapture = CapturedImage(image: new.flattened ?? capture.image, scale: capture.scale,
+                                      sourceRect: capture.sourceRect, displayID: capture.displayID,
+                                      kind: capture.kind, date: capture.date,
+                                      frontmostAppName: capture.frontmostAppName)
+        dragExport.capture = exportCapture
+        updateReadouts()
+        magnificationChanged()
+        if let undoManager = window?.undoManager {
+            undoManager.registerUndo(withTarget: self) { $0.setContent(old, actionName: actionName) }
+            undoManager.setActionName(actionName)
+        }
+    }
+
+    private func updateReadouts() {
+        let pixels = content.pixelSize
+        let points = CGSize(width: pixels.width / capture.scale, height: pixels.height / capture.scale)
+        readouts.size = "\(Int(pixels.width))×\(Int(pixels.height)) px"
+        readouts.sizeDetail = capture.scale > 1
+            ? "\(Int(points.width.rounded()))×\(Int(points.height.rounded())) pt · @\(Int(capture.scale))x"
+            : "Image size"
+        readouts.hint = switch (canvas.tool, canvas.selection.isEmpty) {
+        case (.some, false): "Return to cut out · Esc to clear"
+        case (.rectangle, true): "Drag over the part to remove · ⇧ for a square"
+        case (.freeform, true): "Draw around the part to remove"
+        case (nil, _):
+            if case .split = content { "Drag the pieces apart to add space · ⌘Z to undo" } else { "" }
+        }
     }
 
     private func presentSaveError(_ error: Error) {
@@ -233,11 +330,17 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         static let copy = NSToolbarItem.Identifier("copy")
         static let save = NSToolbarItem.Identifier("save")
         static let drag = NSToolbarItem.Identifier("drag")
+        static let cutRectangle = NSToolbarItem.Identifier("cutRectangle")
+        static let cutFreeform = NSToolbarItem.Identifier("cutFreeform")
         static let readouts = NSToolbarItem.Identifier("readouts")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.copy, Item.save, Item.drag, .flexibleSpace, Item.readouts]
+        [Item.copy, Item.save, Item.drag, .space, Item.cutRectangle, Item.cutFreeform, .flexibleSpace, Item.readouts]
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Item.cutRectangle, Item.cutFreeform]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -271,6 +374,14 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.label = "Drag"
             item.toolTip = "Drag the screenshot into another app"
             return item
+        case Item.cutRectangle:
+            return button(identifier, label: "Cut Out", symbol: "rectangle.dashed",
+                          tooltip: "Cut out: drag over a part to remove it and join what's above and below (⇧ for a square)",
+                          action: #selector(selectCutTool(_:)))
+        case Item.cutFreeform:
+            return button(identifier, label: "Freeform Cut Out", symbol: "lasso",
+                          tooltip: "Freeform cut out: draw around a part to remove it and join what's above and below",
+                          action: #selector(selectCutTool(_:)))
         case Item.readouts:
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.view = NSHostingView(rootView: ReadoutsBar(model: readouts))
@@ -300,6 +411,8 @@ private final class ReadoutModel {
     var size = ""
     var sizeDetail = ""
     var zoom = "100%"
+    /// What the cut-out tool expects next, or empty.
+    var hint = ""
 }
 
 private struct ReadoutsBar: View {
@@ -307,6 +420,13 @@ private struct ReadoutsBar: View {
 
     var body: some View {
         HStack(spacing: SnippySpacing.l) {
+            if !model.hint.isEmpty {
+                Text(model.hint)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Divider().frame(height: 24)
+            }
             ReadoutView(value: model.size, caption: model.sizeDetail)
             Divider().frame(height: 24)
             ReadoutView(value: model.zoom, caption: "Zoom")
