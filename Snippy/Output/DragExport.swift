@@ -11,7 +11,10 @@ import SnippyCore
 @MainActor
 final class DragExport {
 
-    private let capture: CapturedImage
+    /// What a drag exports. Changing it (e.g. after an edit) writes a new file on the next drag.
+    var capture: CapturedImage {
+        didSet { cachedURL = nil }
+    }
     private let preferences: Preferences
     /// The file written for the first drag, reused while it still exists.
     private var cachedURL: URL?

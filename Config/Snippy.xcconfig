@@ -1,8 +1,8 @@
 // Snippy app target settings shared by Debug and Release.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-MARKETING_VERSION = 0.3.2
-CURRENT_PROJECT_VERSION = 11
+MARKETING_VERSION = 0.3.3
+CURRENT_PROJECT_VERSION = 12
 
 PRODUCT_NAME = Snippy
 PRODUCT_BUNDLE_IDENTIFIER = xyz.elipseday.snippy
