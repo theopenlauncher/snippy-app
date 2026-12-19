@@ -6,6 +6,12 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.4] — 2026-12-19
+
+### Fixed
+- The Cut Out and Freeform Cut Out buttons in the capture window are one toggle control that matches
+  the other toolbar buttons. The active tool no longer gets an extra selection box around it.
+
 ## [0.3.3] — 2026-12-18
 
 ### Added
@@ -172,7 +178,8 @@ separate 0.1.0 release.
 - Template Xcode project `snippy-app.xcodeproj` replaced by `Snippy.xcodeproj`; bundle identifier is
   now `xyz.elipseday.snippy` and the product name `Snippy`.
 
-[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/theopenlauncher/snippy-app/compare/v0.3.0...v0.3.1
