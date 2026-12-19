@@ -25,8 +25,9 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var isCutting = false
     private let readouts = ReadoutModel()
     private let dragExport: DragExport
-    /// The Cut Out and Freeform Cut Out toggles, shown as one segmented control.
-    private weak var cutToolsItem: NSToolbarItemGroup?
+    /// The Cut Out and Freeform Cut Out buttons; the active tool's icon is drawn in the accent color.
+    private weak var cutRectangleItem: NSToolbarItem?
+    private weak var cutFreeformItem: NSToolbarItem?
 
     private static let minMagnification: CGFloat = 0.05
     private static let maxMagnification: CGFloat = 32
@@ -242,23 +243,18 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     // MARK: - Cut out
 
-    /// A click on either segment toggles it. The group allows any number of segments on, so the
-    /// tool the click turned on wins, and clicking the active tool again puts it away.
-    @objc private func selectCutTool(_ sender: NSToolbarItemGroup) {
-        let rectangle = sender.isSelected(at: 0)
-        let freeform = sender.isSelected(at: 1)
-        let requested: CutOutTool? = switch canvas.tool {
-        case .rectangle: freeform ? .freeform : (rectangle ? .rectangle : nil)
-        case .freeform: rectangle ? .rectangle : (freeform ? .freeform : nil)
-        case nil: rectangle ? .rectangle : (freeform ? .freeform : nil)
-        }
-        setTool(requested)
+    @objc private func selectCutTool(_ sender: NSToolbarItem) {
+        let requested: CutOutTool = sender.itemIdentifier == Item.cutFreeform ? .freeform : .rectangle
+        // Clicking the active tool again puts it away.
+        setTool(canvas.tool == requested ? nil : requested)
     }
 
     private func setTool(_ tool: CutOutTool?) {
         canvas.tool = tool
-        cutToolsItem?.setSelected(tool == .rectangle, at: 0)
-        cutToolsItem?.setSelected(tool == .freeform, at: 1)
+        // Plain buttons, not toolbar-selectable items: AppKit draws those as Settings-style tabs,
+        // with a box around the selected one and no button border.
+        cutRectangleItem?.image = Self.cutToolImage("rectangle.dashed", label: "Cut Out", active: tool == .rectangle)
+        cutFreeformItem?.image = Self.cutToolImage("lasso", label: "Freeform Cut Out", active: tool == .freeform)
         if tool != nil { window?.makeFirstResponder(canvas) }
         updateReadouts()
     }
@@ -336,14 +332,13 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         static let copy = NSToolbarItem.Identifier("copy")
         static let save = NSToolbarItem.Identifier("save")
         static let drag = NSToolbarItem.Identifier("drag")
-        static let cutTools = NSToolbarItem.Identifier("cutTools")
         static let cutRectangle = NSToolbarItem.Identifier("cutRectangle")
         static let cutFreeform = NSToolbarItem.Identifier("cutFreeform")
         static let readouts = NSToolbarItem.Identifier("readouts")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.copy, Item.save, Item.drag, .space, Item.cutTools, .flexibleSpace, Item.readouts]
+        [Item.copy, Item.save, Item.drag, .space, Item.cutRectangle, Item.cutFreeform, .flexibleSpace, Item.readouts]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -377,23 +372,20 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.label = "Drag"
             item.toolTip = "Drag the screenshot into another app"
             return item
-        case Item.cutTools:
-            // A toggle group rather than toolbar-selectable items: those are drawn as
-            // Settings-style tabs, with a selection box around the active one and no button border.
-            let group = NSToolbarItemGroup(itemIdentifier: identifier)
-            group.subitems = [
-                cutToolSubitem(Item.cutRectangle, label: "Cut Out", symbol: "rectangle.dashed",
-                               tooltip: "Cut out: drag over a part to remove it and join what's above and below (⇧ for a square)"),
-                cutToolSubitem(Item.cutFreeform, label: "Freeform Cut Out", symbol: "lasso",
-                               tooltip: "Freeform cut out: draw around a part to remove it and join what's above and below"),
-            ]
-            group.selectionMode = .selectAny
-            group.controlRepresentation = .expanded
-            group.label = "Cut Out"
-            group.target = self
-            group.action = #selector(selectCutTool(_:))
-            cutToolsItem = group
-            return group
+        case Item.cutRectangle:
+            let item = button(identifier, label: "Cut Out", symbol: "rectangle.dashed",
+                              tooltip: "Cut out: drag over a part to remove it and join what's above and below (⇧ for a square)",
+                              action: #selector(selectCutTool(_:)))
+            item.image = Self.cutToolImage("rectangle.dashed", label: "Cut Out", active: canvas.tool == .rectangle)
+            cutRectangleItem = item
+            return item
+        case Item.cutFreeform:
+            let item = button(identifier, label: "Freeform Cut Out", symbol: "lasso",
+                              tooltip: "Freeform cut out: draw around a part to remove it and join what's above and below",
+                              action: #selector(selectCutTool(_:)))
+            item.image = Self.cutToolImage("lasso", label: "Freeform Cut Out", active: canvas.tool == .freeform)
+            cutFreeformItem = item
+            return item
         case Item.readouts:
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.view = NSHostingView(rootView: ReadoutsBar(model: readouts))
@@ -404,12 +396,11 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
-    private func cutToolSubitem(_ id: NSToolbarItem.Identifier, label: String, symbol: String, tooltip: String) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.label = label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.toolTip = tooltip
-        return item
+    /// A cut-out tool's icon: in the accent color while the tool is active.
+    private static func cutToolImage(_ symbol: String, label: String, active: Bool) -> NSImage? {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        guard active else { return image }
+        return image?.withSymbolConfiguration(.init(paletteColors: [.controlAccentColor]))
     }
 
     private func button(_ id: NSToolbarItem.Identifier, label: String, symbol: String, tooltip: String, action: Selector) -> NSToolbarItem {
