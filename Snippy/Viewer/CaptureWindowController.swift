@@ -105,6 +105,11 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         canvas.onSelectionChanged = { [weak self] _ in self?.updateReadouts() }
         canvas.onApply = { [weak self] in self?.applyCut() }
         canvas.onExitTool = { [weak self] in self?.setTool(nil) }
+        canvas.onHoverColor = { [weak self] color in
+            // Over a transparent area the last color stays.
+            if let color { self?.readouts.color = color }
+        }
+        canvas.onCopyColor = { [weak self] in self?.copyColor() }
         canvas.onGapChanged = { [weak self] gap in
             guard let self, case .split(let split, _) = content else { return }
             setContent(.split(split, gap: gap), actionName: "Move Pieces")
@@ -173,6 +178,19 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
                 close() // the capture is on the clipboard; the window has done its job
             }
         }
+    }
+
+    /// Copies the hex code of the color under the pointer (Tab). The window stays open, so
+    /// more colors can be picked.
+    private func copyColor() {
+        guard let color = readouts.color else {
+            NSSound.beep()
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(color.hex, forType: .string)
+        environment.toasts.show(ToastContent(symbol: "eyedropper", title: "Color copied", detail: color.hex))
     }
 
     /// ⌘C in the capture window copies the image.
@@ -424,6 +442,8 @@ private final class ReadoutModel {
     var zoom = "100%"
     /// What the cut-out tool expects next, or empty.
     var hint = ""
+    /// The color last under the pointer, or `nil` until the pointer has been over the image.
+    var color: PixelColor?
 }
 
 private struct ReadoutsBar: View {
@@ -438,12 +458,35 @@ private struct ReadoutsBar: View {
                     .lineLimit(1)
                 Divider().frame(height: 24)
             }
+            if let color = model.color {
+                ColorReadout(color: color)
+                Divider().frame(height: 24)
+            }
             ReadoutView(value: model.size, caption: model.sizeDetail)
             Divider().frame(height: 24)
             ReadoutView(value: model.zoom, caption: "Zoom")
         }
         .padding(.horizontal, SnippySpacing.s)
         .fixedSize()
+    }
+}
+
+/// A swatch of the color under the pointer, its hex code and how to copy it.
+private struct ColorReadout: View {
+    let color: PixelColor
+
+    var body: some View {
+        HStack(spacing: SnippySpacing.s) {
+            Circle()
+                .fill(Color(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255,
+                            blue: Double(color.blue) / 255))
+                .overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1))
+                .frame(width: 18, height: 18)
+            ReadoutView(value: color.hex, caption: "Tab to copy")
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Color under pointer: \(color.hex). Press Tab to copy.")
     }
 }
 
@@ -465,7 +508,8 @@ final class PixelImageView: NSView, NSDraggingSource {
     /// Called when a drag-out is dropped somewhere (not when it is cancelled).
     var onDropped: (() -> Void)?
 
-    private let image: CGImage
+    /// The full-resolution image this view shows.
+    let image: CGImage
     private var mouseDownPoint: CGPoint?
     private var isDragging = false
     /// What the layer currently shows: `image` or a downsampled copy of it.

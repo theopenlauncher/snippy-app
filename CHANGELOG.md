@@ -6,6 +6,13 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-12-21
+
+### Added
+- **Color picker** in the capture window: hover over the screenshot and the toolbar shows the color
+  under the pointer, as a swatch and its sRGB hex code. Press Tab to copy the hex code (for example
+  `#1E90FF`). The window stays open, so you can pick more colors.
+
 ## [0.3.5] — 2026-12-19
 
 ### Fixed

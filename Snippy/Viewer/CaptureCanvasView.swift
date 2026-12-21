@@ -53,6 +53,10 @@ final class CaptureCanvasView: NSView {
     var onExitTool: (() -> Void)?
     /// The pieces were dragged; called once when the drag ends, with the new gap in pixels.
     var onGapChanged: ((Int) -> Void)?
+    /// The pointer moved onto a pixel of a different color (`nil` over a transparent area).
+    var onHoverColor: ((PixelColor?) -> Void)?
+    /// Tab was pressed: copy the color under the pointer.
+    var onCopyColor: (() -> Void)?
 
     /// The active cut-out tool, if any. Changing it clears the selection.
     var tool: CutOutTool? {
@@ -74,12 +78,17 @@ final class CaptureCanvasView: NSView {
 
     private var anchor: CGPoint?
     private var pieceDrag: (start: NSPoint, gap: Int, movesBottom: Bool)?
+    /// The color under the pointer, as last reported through `onHoverColor`.
+    private var hoverColor: PixelColor?
 
     init(scale: CGFloat) {
         self.scale = max(scale, 1)
         super.init(frame: .zero)
         overlay.autoresizingMask = [.width, .height]
         addSubview(overlay)
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: nil))
     }
 
     @available(*, unavailable)
@@ -174,6 +183,26 @@ final class CaptureCanvasView: NSView {
         }
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        sampleColor(at: event)
+    }
+
+    /// Reports the color of the image pixel under the pointer, if it changed. Outside the image
+    /// the last color stays, so it can still be copied after moving away.
+    private func sampleColor(at event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let piece = pieceViews.first(where: { $0.frame.contains(point) }) else { return }
+        let local = piece.convert(point, from: self)
+        let image = piece.image
+        let pixelsPerPoint = CGFloat(image.width) / max(piece.frame.width, 1)
+        let x = min(image.width - 1, Int(local.x * pixelsPerPoint))
+        let y = min(image.height - 1, Int((piece.bounds.height - local.y) * pixelsPerPoint))
+        let color = ColorSampler.color(in: image, x: x, y: y)
+        guard color != hoverColor else { return }
+        hoverColor = color
+        onHoverColor?(color)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let point = topLeft(convert(event.locationInWindow, from: nil))
@@ -188,6 +217,7 @@ final class CaptureCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        sampleColor(at: event)
         if let anchor, let tool {
             autoscroll(with: event)
             let point = topLeft(convert(event.locationInWindow, from: nil))
@@ -236,8 +266,12 @@ final class CaptureCanvasView: NSView {
 
     override func keyDown(with event: NSEvent) {
         let isReturn = event.keyCode == 36 || event.keyCode == 76 // Return, keypad Enter
+        let isTab = event.keyCode == 48
+            && event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty
         if isReturn, !selection.isEmpty {
             onApply?()
+        } else if isTab {
+            onCopyColor?()
         } else {
             super.keyDown(with: event)
         }
