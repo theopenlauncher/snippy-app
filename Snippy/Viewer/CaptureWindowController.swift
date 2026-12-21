@@ -24,6 +24,9 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// A cut is being computed.
     private var isCutting = false
     private let readouts = ReadoutModel()
+    /// The toolbar's readouts bar, and the monitor that puts its hidden readouts away again.
+    private weak var readoutsView: NSView?
+    private var overflowMonitor: Any?
     private let dragExport: DragExport
     /// The Cut Out and Freeform Cut Out buttons; the active tool's icon is drawn in the accent color.
     private weak var cutRectangleItem: NSToolbarItem?
@@ -39,7 +42,6 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         exportCapture = capture
         canvas = CaptureCanvasView(scale: capture.scale)
         dragExport = DragExport(capture: capture, preferences: environment.preferences)
-        canvas.dragExport = dragExport
         canvas.show(content)
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
@@ -48,7 +50,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.title = "Screenshot"
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 480, height: 320)
+        window.minSize = NSSize(width: 540, height: 320)
         window.collectionBehavior = [.fullScreenPrimary]
         window.tabbingMode = .disallowed
         super.init(window: window)
@@ -101,7 +103,6 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func configureCanvas() {
-        canvas.onDropped = { [weak self] in self?.dragDelivered() }
         canvas.onSelectionChanged = { [weak self] _ in self?.updateReadouts() }
         canvas.onApply = { [weak self] in self?.applyCut() }
         canvas.onExitTool = { [weak self] in self?.setTool(nil) }
@@ -153,14 +154,45 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowWillClose(_ notification: Notification) {
+        setOverflowPage(0)
         NotificationCenter.default.removeObserver(self)
         window?.undoManager?.removeAllActions(withTarget: self)
         onClose?()
     }
 
     override func cancelOperation(_ sender: Any?) {
-        close()
+        if readouts.overflowPage > 0 {
+            setOverflowPage(0) // Esc first puts the hidden readouts away
+        } else {
+            close()
+        }
     }
+
+    func windowDidResignKey(_ notification: Notification) { setOverflowPage(0) }
+    func windowDidResize(_ notification: Notification) { setOverflowPage(0) }
+
+    // MARK: - Readouts overflow
+
+    /// Shows a page of the readouts bar: 0 is the readouts that fit, and the chevron steps
+    /// through pages of the ones that don't. While another page shows, a click anywhere outside
+    /// the bar goes back to the first.
+    private func setOverflowPage(_ page: Int) {
+        guard readouts.overflowPage != page else { return }
+        withAnimation(.easeInOut(duration: Self.readoutsAnimation)) { readouts.overflowPage = page }
+        if page == 0, let overflowMonitor {
+            NSEvent.removeMonitor(overflowMonitor)
+            self.overflowMonitor = nil
+        }
+        guard page > 0, overflowMonitor == nil else { return }
+        overflowMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self, let bar = readoutsView else { return event }
+            let insideBar = event.window === bar.window && bar.bounds.contains(bar.convert(event.locationInWindow, from: nil))
+            if !insideBar { setOverflowPage(0) } // the chevron in the bar handles its own clicks
+            return event
+        }
+    }
+
+    private static let readoutsAnimation: TimeInterval = 0.25
 
     /// A drag-out landed in another app: like Copy and Save, the window has done its job.
     /// Closed on the next turn of the run loop, so the drag session finishes first.
@@ -356,7 +388,7 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.copy, Item.save, Item.drag, .space, Item.cutRectangle, Item.cutFreeform, .flexibleSpace, Item.readouts]
+        [Item.copy, Item.save, Item.drag, .space, Item.cutRectangle, Item.cutFreeform, .space, Item.readouts]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -406,8 +438,18 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             return item
         case Item.readouts:
             let item = NSToolbarItem(itemIdentifier: identifier)
-            item.view = NSHostingView(rootView: ReadoutsBar(model: readouts))
+            let bar = ReadoutsBar(model: readouts) { [weak self] page in self?.setOverflowPage(page) }
+            let hosting = NSHostingView(rootView: bar)
+            // The bar fills the free space of the toolbar, so it knows how much room it has, and
+            // draws its own glass around just the readouts it shows; the toolbar's glass would
+            // cover all of the room (see `isBordered` below).
+            hosting.sizingOptions = [.minSize]
+            hosting.widthAnchor.constraint(lessThanOrEqualToConstant: 4000).isActive = true
+            item.view = hosting
+            readoutsView = hosting
             item.label = "Info"
+            item.visibilityPriority = .user
+            item.isBordered = false // no toolbar glass: the bar draws its own
             return item
         default:
             return nil
@@ -444,30 +486,206 @@ private final class ReadoutModel {
     var hint = ""
     /// The color last under the pointer, or `nil` until the pointer has been over the image.
     var color: PixelColor?
+    /// The page of readouts the bar shows: 0 for the ones that fit, then pages of the rest.
+    var overflowPage = 0
 }
 
+/// One readout in the toolbar's readouts bar, in the order they appear.
+private enum Readout: CaseIterable, Hashable {
+    case hint, color, size, zoom
+
+    /// Which readouts stay visible first when the bar is short of room.
+    static let priority: [Readout] = [.color, .size, .zoom, .hint]
+}
+
+/// The readouts on the right of the toolbar. When the window is too narrow for all of them, the
+/// ones that fit stay (the color first, then the image size, the zoom and the hint), and a small
+/// chevron steps through pages of the rest, then back.
 private struct ReadoutsBar: View {
     let model: ReadoutModel
+    /// The chevron was clicked: show this page.
+    let onSelectPage: (Int) -> Void
+
+    /// Each readout's natural width, measured off-screen.
+    @State private var widths: [Readout: CGFloat] = [:]
+    /// The width the toolbar gives the bar.
+    @State private var room: CGFloat = 0
+    @State private var chevronHovered = false
+
+    private static let dividerGap = SnippySpacing.l * 2 + 1
+    private static let chevronWidth: CGFloat = 22
 
     var body: some View {
-        HStack(spacing: SnippySpacing.l) {
-            if !model.hint.isEmpty {
-                Text(model.hint)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Divider().frame(height: 24)
+        let present = Readout.allCases.filter(isPresent)
+        let pages = pages(present, in: room - Self.glassPadding * 2)
+        let page = min(model.overflowPage, pages.count - 1)
+        let shown = pages[page]
+        // The hint is the one readout that is shortened, if it still doesn't fit.
+        let hintRoom = room - Self.glassPadding * 2 - SnippySpacing.s - Self.chevronWidth
+            - totalWidth(shown.filter { $0 != .hint }) - (shown.count > 1 ? Self.dividerGap : 0)
+
+        let compact = totalWidth(Array(Readout.priority.filter(present.contains).prefix(1)))
+            + (present.count > 1 ? Self.chevronWidth + SnippySpacing.s : 0) + Self.glassPadding * 2
+
+        HStack(spacing: SnippySpacing.s) {
+            // Pages cross-fade in place while the glass resizes around them.
+            ZStack(alignment: .trailing) {
+                HStack(spacing: SnippySpacing.l) {
+                    ForEach(Array(shown.enumerated()), id: \.element) { index, readout in
+                        if index > 0 { Divider().frame(height: 24) }
+                        view(for: readout, hintWidth: room > 0 ? max(60, hintRoom) : nil)
+                    }
+                }
+                .id(page)
+                .transition(.opacity)
             }
-            if let color = model.color {
-                ColorReadout(color: color)
-                Divider().frame(height: 24)
-            }
-            ReadoutView(value: model.size, caption: model.sizeDetail)
-            Divider().frame(height: 24)
-            ReadoutView(value: model.zoom, caption: "Zoom")
+            .frame(width: shownWidth(shown, hintRoom: hintRoom), alignment: .trailing)
+            if pages.count > 1 { chevron(page: page, of: pages.count) }
         }
-        .padding(.horizontal, SnippySpacing.s)
         .fixedSize()
+        .padding(.horizontal, Self.glassPadding)
+        .frame(height: 36)
+        .clipShape(Capsule()) // what's leaving stays inside the glass
+        .modifier(ReadoutsGlass())
+        .background(measurements(present))
+        .onPreferenceChange(ReadoutWidthsKey.self) { widths = $0 }
+        // Fills the free space so the bar knows its room; the readouts and their glass sit at the
+        // trailing end and resize with an animation when they change.
+        .frame(minWidth: compact, maxWidth: .infinity, alignment: .trailing)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: RoomKey.self, value: proxy.size.width)
+        })
+        .onPreferenceChange(RoomKey.self) { room = $0 }
+    }
+
+    /// Space between the glass's edge and the readouts.
+    private static let glassPadding: CGFloat = 12
+
+    /// Steps to the next page; on the last one it points back and returns to the first.
+    private func chevron(page: Int, of count: Int) -> some View {
+        let isLast = page == count - 1
+        return Button { onSelectPage(isLast ? 0 : page + 1) } label: {
+            Image(systemName: isLast ? "chevron.right" : "chevron.left")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(page > 0 ? Color.accentColor : .secondary)
+                .frame(width: Self.chevronWidth, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(.primary.opacity(chevronHovered ? 0.08 : 0)))
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .onHover { chevronHovered = $0 }
+        .help(isLast ? "Back to the main readouts" : "Show more info")
+        .accessibilityLabel(isLast ? "Show main readouts" : "Show more info")
+    }
+
+    private func isPresent(_ readout: Readout) -> Bool {
+        switch readout {
+        case .hint: !model.hint.isEmpty
+        case .color: model.color != nil
+        case .size, .zoom: true
+        }
+    }
+
+    @ViewBuilder
+    private func view(for readout: Readout, hintWidth: CGFloat? = nil) -> some View {
+        switch readout {
+        case .hint:
+            let text = Text(model.hint)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let hintWidth, let natural = widths[.hint], natural > hintWidth {
+                text.frame(width: hintWidth, alignment: .leading)
+            } else {
+                text
+            }
+        case .color:
+            if let color = model.color { ColorReadout(color: color).fixedSize() }
+        case .size:
+            ReadoutView(value: model.size, caption: model.sizeDetail).fixedSize()
+        case .zoom:
+            ReadoutView(value: model.zoom, caption: "Zoom").fixedSize()
+        }
+    }
+
+    /// Every present readout at its natural size, invisible, to learn its width.
+    private func measurements(_ present: [Readout]) -> some View {
+        ZStack {
+            ForEach(present, id: \.self) { readout in
+                view(for: readout)
+                    .fixedSize()
+                    .hidden()
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ReadoutWidthsKey.self, value: [readout: proxy.size.width])
+                    })
+            }
+        }
+    }
+
+    /// The width of the readouts on show, so the glass can animate to it; `nil` until measured.
+    private func shownWidth(_ shown: [Readout], hintRoom: CGFloat) -> CGFloat? {
+        guard shown.allSatisfy({ widths[$0] != nil }) else { return nil }
+        var width = totalWidth(shown)
+        if shown.contains(.hint), room > 0, let natural = widths[.hint] {
+            width -= natural - min(natural, max(60, hintRoom))
+        }
+        return width
+    }
+
+    private func totalWidth(_ readouts: [Readout]) -> CGFloat {
+        guard !readouts.isEmpty else { return 0 }
+        return readouts.reduce(0) { $0 + (widths[$1] ?? 0) } + CGFloat(readouts.count - 1) * Self.dividerGap
+    }
+
+    /// The readouts split into pages that each fit in `width`, in display order. The first page
+    /// has the readouts that matter most (the color, then the image size, the zoom and the hint).
+    private func pages(_ present: [Readout], in width: CGFloat) -> [[Readout]] {
+        // Until the bar has been measured and laid out, or when everything fits: one page.
+        guard width > 0, widths.count >= present.count, totalWidth(present) > width + 0.5 else { return [present] }
+        let room = width - Self.chevronWidth - SnippySpacing.s
+        var first: Set<Readout> = []
+        for readout in Readout.priority where present.contains(readout) {
+            let candidate = present.filter { first.contains($0) || $0 == readout }
+            if first.isEmpty || totalWidth(candidate) <= room { first.insert(readout) }
+        }
+        var pages = [present.filter(first.contains)]
+        var page: [Readout] = []
+        for readout in present where !first.contains(readout) {
+            if !page.isEmpty, totalWidth(page + [readout]) > room {
+                pages.append(page)
+                page = []
+            }
+            page.append(readout) // alone on a page, the hint is shortened to fit
+        }
+        if !page.isEmpty { pages.append(page) }
+        return pages
+    }
+}
+
+private struct RoomKey: SwiftUI.PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The glass the toolbar draws around its other items (macOS 26 and later), around the readouts,
+/// which stay in front of it. Earlier versions draw no background behind toolbar items, so neither
+/// does the bar.
+private struct ReadoutsGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+        }
+    }
+}
+
+private struct ReadoutWidthsKey: SwiftUI.PreferenceKey {
+    static let defaultValue: [Readout: CGFloat] = [:]
+    static func reduce(value: inout [Readout: CGFloat], nextValue: () -> [Readout: CGFloat]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 
@@ -499,19 +717,10 @@ private struct ColorReadout: View {
 ///   the GPU shrink the full image (which blurs or aliases text).
 /// * **1:1**: the original pixels, untouched.
 /// * **Zoomed in 2× or more**: nearest-neighbour, so individual pixels stay crisp squares.
-final class PixelImageView: NSView, NSDraggingSource {
-
-    /// When set, dragging the image drops it into other apps as a file.
-    var dragExport: DragExport? {
-        didSet { toolTip = dragExport == nil ? nil : "Drag to drop the image into another app" }
-    }
-    /// Called when a drag-out is dropped somewhere (not when it is cancelled).
-    var onDropped: (() -> Void)?
+final class PixelImageView: NSView {
 
     /// The full-resolution image this view shows.
     let image: CGImage
-    private var mouseDownPoint: CGPoint?
-    private var isDragging = false
     /// What the layer currently shows: `image` or a downsampled copy of it.
     private var displayedImage: CGImage
     /// Bumped on every zoom change so a slow resample can't replace a newer one.
@@ -536,46 +745,6 @@ final class PixelImageView: NSView, NSDraggingSource {
 
     override var isOpaque: Bool { false }
     override var wantsUpdateLayer: Bool { true }
-
-    // MARK: Drag-out
-
-    override func resetCursorRects() {
-        if dragExport != nil { addCursorRect(visibleRect, cursor: .openHand) }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        mouseDownPoint = event.locationInWindow
-        isDragging = false
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard !isDragging, let start = mouseDownPoint, let dragExport else { return }
-        let point = event.locationInWindow
-        guard hypot(point.x - start.x, point.y - start.y) > 4 else { return }
-        // A small preview under the pointer, whatever the zoom, rather than the full-size image.
-        let size = ThumbnailController.thumbnailSize(for: frame.size)
-        let local = convert(start, from: nil)
-        let windowRect = CGRect(x: start.x - size.width / 2, y: start.y - size.height / 2,
-                                width: size.width, height: size.height)
-        var dragFrame = convert(windowRect, from: nil)
-        dragFrame.origin = CGPoint(x: local.x - dragFrame.width / 2, y: local.y - dragFrame.height / 2)
-        isDragging = dragExport.beginDrag(from: self, event: event, frame: dragFrame, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        mouseDownPoint = nil
-    }
-
-    func draggingSession(_ session: NSDraggingSession,
-                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? [.copy] : []
-    }
-
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        isDragging = false
-        mouseDownPoint = nil
-        if operation != [] { onDropped?() }
-    }
 
     override func updateLayer() {
         layer?.contents = displayedImage

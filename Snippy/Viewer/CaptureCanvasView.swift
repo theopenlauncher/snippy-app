@@ -41,10 +41,6 @@ final class CaptureCanvasView: NSView {
 
     /// Image pixels per canvas point.
     let scale: CGFloat
-    /// Drag-out for the whole image, offered by the canvas when it shows a single image and no tool is active.
-    var dragExport: DragExport? { didSet { updatePieceInteraction() } }
-    /// A drag-out landed in another app.
-    var onDropped: (() -> Void)?
     /// The selection appeared or went away.
     var onSelectionChanged: ((Bool) -> Void)?
     /// Return was pressed with a selection.
@@ -62,7 +58,6 @@ final class CaptureCanvasView: NSView {
     var tool: CutOutTool? {
         didSet {
             clearSelection()
-            updatePieceInteraction()
             window?.invalidateCursorRects(for: self)
         }
     }
@@ -125,15 +120,13 @@ final class CaptureCanvasView: NSView {
         for view in pieceViews { addSubview(view, positioned: .below, relativeTo: overlay) }
         clearSelection()
         layoutPieces()
-        updatePieceInteraction()
+        window?.invalidateCursorRects(for: self)
         updateRendering(magnification: magnification, backingScale: backingScale)
     }
 
     private func makePieceView(_ image: CGImage) -> PixelImageView {
-        let view = PixelImageView(image: image, pointSize: CGSize(width: CGFloat(image.width) / scale,
-                                                                   height: CGFloat(image.height) / scale))
-        view.onDropped = { [weak self] in self?.onDropped?() }
-        return view
+        PixelImageView(image: image, pointSize: CGSize(width: CGFloat(image.width) / scale,
+                                                        height: CGFloat(image.height) / scale))
     }
 
     /// Places the pieces for the current gap and sizes the canvas around them.
@@ -153,14 +146,6 @@ final class CaptureCanvasView: NSView {
         return false
     }
 
-    private func updatePieceInteraction() {
-        // Only a single, untouched image drags out from the canvas; with a tool active or a
-        // split, the canvas handles the mouse itself.
-        let offersDragOut = tool == nil && !isSplit
-        for view in pieceViews { view.dragExport = offersDragOut ? dragExport : nil }
-        window?.invalidateCursorRects(for: self)
-    }
-
     func updateRendering(magnification: CGFloat, backingScale: CGFloat) {
         self.magnification = magnification
         self.backingScale = backingScale
@@ -170,9 +155,10 @@ final class CaptureCanvasView: NSView {
 
     // MARK: - Mouse
 
+    /// The canvas handles the mouse itself; the image is dragged out only with the toolbar's
+    /// Drag button, so the pointer stays an arrow over it.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        return (tool != nil || isSplit) ? self : hit
+        super.hitTest(point) == nil ? nil : self
     }
 
     override func resetCursorRects() {

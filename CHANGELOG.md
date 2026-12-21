@@ -13,6 +13,14 @@ All notable changes to Snippy are documented here. The format follows
   under the pointer, as a swatch and its sRGB hex code. Press Tab to copy the hex code (for example
   `#1E90FF`). The window stays open, so you can pick more colors.
 
+### Changed
+- The screenshot is dragged into other apps only with the toolbar's Drag button, so the pointer
+  stays an arrow over the image.
+- When the window is too narrow for all the toolbar readouts, the ones that fit stay (the color
+  first) and a small chevron at the end steps through the rest, a page at a time, then back. Click
+  anywhere else, or press Esc, to go back. The glass around the readouts fits them and resizes
+  smoothly. Nothing moves into the toolbar's overflow menu any more.
+
 ## [0.3.5] — 2026-12-19
 
 ### Fixed
