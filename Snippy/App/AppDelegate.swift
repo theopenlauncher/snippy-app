@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import ImageIO
+import SnippyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
@@ -14,14 +16,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
-        if SingleInstance.handOffToRunningInstance() {
+        // A debug run that opens an image (below) may run next to an installed copy.
+        if !debugOpensImage, SingleInstance.handOffToRunningInstance() {
             NSApp.terminate(nil)
             return
         }
         let environment = AppEnvironment()
         self.environment = environment
         environment.start()
+        #if DEBUG
+        openRequestedImage(in: environment)
+        #endif
     }
+
+    private var debugOpensImage: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--open-image")
+        #else
+        false
+        #endif
+    }
+
+    #if DEBUG
+    /// Debug-only: `--open-image /path/to/image.png` opens that image in a capture window as if
+    /// it had just been taken, to try the capture window without Screen Recording permission.
+    private func openRequestedImage(in environment: AppEnvironment) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--open-image"), index + 1 < args.count else { return }
+        let url = URL(fileURLWithPath: args[index + 1])
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        environment.openViewer(for: CapturedImage(image: image, scale: scale, sourceRect: CGRect(origin: .zero, size: size),
+                                                  displayID: NSScreen.main?.displayID, kind: .area))
+    }
+    #endif
 
     /// Launching Snippy again (Finder, Spotlight, Dock) while it runs shows the last screenshot if
     /// it was taken or closed within the past hour, otherwise Settings — the way back in when the

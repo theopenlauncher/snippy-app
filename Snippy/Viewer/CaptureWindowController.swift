@@ -23,6 +23,8 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var exportCapture: CapturedImage
     /// A cut is being computed.
     private var isCutting = false
+    /// The screenshot is being uploaded to Google Lens.
+    private var isSearching = false
     private let readouts = ReadoutModel()
     /// The toolbar's readouts bar, and the monitor that puts its hidden readouts away again.
     private weak var readoutsView: NSView?
@@ -259,6 +261,21 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
+    /// Searches the screenshot (with any cut-outs) with Google Lens, in a window of its own. This
+    /// window stays open, so the screenshot can still be copied or saved.
+    @objc func searchWithGoogleLens(_ sender: Any?) {
+        guard !isSearching else { return }
+        isSearching = true
+        Task {
+            defer { isSearching = false }
+            do {
+                try await LensSearchService.search(exportCapture, activationPolicy: environment.activationPolicy)
+            } catch {
+                presentSearchError(error)
+            }
+        }
+    }
+
     @objc func zoomIn(_ sender: Any?) { setMagnification(scrollView.magnification * 1.25) }
     @objc func zoomOut(_ sender: Any?) { setMagnification(scrollView.magnification / 1.25) }
     @objc func zoomToActualSize(_ sender: Any?) { setMagnification(1) }
@@ -367,6 +384,15 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
+    private func presentSearchError(_ error: Error) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Couldn't search with Google Lens"
+        alert.informativeText = error.localizedDescription
+        alert.beginSheetModal(for: window)
+    }
+
     private func presentSaveError(_ error: Error) {
         guard let window else { return }
         let alert = NSAlert()
@@ -382,13 +408,14 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
         static let copy = NSToolbarItem.Identifier("copy")
         static let save = NSToolbarItem.Identifier("save")
         static let drag = NSToolbarItem.Identifier("drag")
+        static let search = NSToolbarItem.Identifier("searchLens")
         static let cutRectangle = NSToolbarItem.Identifier("cutRectangle")
         static let cutFreeform = NSToolbarItem.Identifier("cutFreeform")
         static let readouts = NSToolbarItem.Identifier("readouts")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.copy, Item.save, Item.drag, .space, Item.cutRectangle, Item.cutFreeform, .space, Item.readouts]
+        [Item.copy, Item.save, Item.drag, Item.search, .space, Item.cutRectangle, Item.cutFreeform, .space, Item.readouts]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -422,6 +449,10 @@ final class CaptureWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.label = "Drag"
             item.toolTip = "Drag the screenshot into another app"
             return item
+        case Item.search:
+            return button(identifier, label: "Search", symbol: "magnifyingglass",
+                          tooltip: "Search with Google Lens",
+                          action: #selector(searchWithGoogleLens(_:)))
         case Item.cutRectangle:
             let item = button(identifier, label: "Cut Out", symbol: "rectangle.dashed",
                               tooltip: "Cut out: drag over a part to remove it and join what's above and below (⇧ for a square)",
