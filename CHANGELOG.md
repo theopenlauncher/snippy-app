@@ -6,6 +6,14 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.7] — 2026-12-22
+
+### Added
+- **Search with Google Lens** in the capture window: a Search button next to Copy, Save and Drag
+  uploads the screenshot (with any cut-outs) to Google Lens and shows the results in a Google Lens
+  window. Links in the results open in your default browser. The capture window stays open, so you
+  can still copy or save the screenshot.
+
 ## [0.3.6] — 2026-12-21
 
 ### Added
