@@ -6,6 +6,21 @@ All notable changes to Snippy are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.8] — 2026-12-30
+
+### Fixed
+- Automatic scrolling capture stops by itself at the end of the page. A video, animation or hover
+  effect there used to look like a frame that had scrolled too far, so Snippy scrolled back up and
+  tried again, often until Return was pressed. Frames whose content is still in place now count as
+  not scrolled, and Snippy never scrolls back up to recover.
+- The empty space seen when a trackpad overshoots the end of a page is no longer in the image.
+- Long scrolling captures use less memory.
+
+### Changed
+- Automatic scrolling is one continuous motion instead of jumps with pauses.
+- Scrolling by hand also ends by itself: keep scrolling at the end of the page (or let it bounce) and
+  the capture finishes about a second later. Pausing halfway doesn't end it.
+
 ## [0.3.7] — 2026-12-22
 
 ### Added

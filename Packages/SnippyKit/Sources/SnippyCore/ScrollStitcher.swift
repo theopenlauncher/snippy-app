@@ -114,6 +114,13 @@ public enum ScrollOffsetFinder {
         /// A row of the newer frame, away from sticky or translucent edges, that shows the same
         /// content as row `seam + offset` of the older one: the place to join them.
         public let seam: Int
+        /// How well the shift explains what changed: the share of compared evidence that agrees…
+        public var agreement = 1.0
+        /// …and the share of all the evidence that could be compared at all.
+        public var coverage = 1.0
+
+        /// Enough to believe in scrolling even though most of the frame is still where it was.
+        var isStrong: Bool { agreement >= 0.75 && coverage >= 0.25 }
     }
 
     /// Share of the evidence a shift has to explain.
@@ -126,6 +133,24 @@ public enum ScrollOffsetFinder {
     /// `0` means nothing moved, `nil` that the frames can't be lined up with confidence.
     public static func offset(previous: RowSignature, next: RowSignature, expected: Int? = nil) -> Int? {
         match(previous: previous, next: next, expected: expected)?.offset
+    }
+
+    /// The share (0…1) of `next`'s edges (text, borders, pictures) that are exactly where they were
+    /// in `previous`. High when the content didn't scroll, even if a video or an animation in it
+    /// changed; low once it scrolled, unless most of the frame is a static sidebar.
+    static func stationaryShare(previous: RowSignature, next: RowSignature) -> Double {
+        guard previous.count == next.count, previous.buckets == next.buckets else { return 0 }
+        let tolerance = RowSignature.tolerance, buckets = next.buckets
+        var edges = 0, stationary = 0
+        previous.levels.withUnsafeBufferPointer { prev in
+            next.levels.withUnsafeBufferPointer { new in
+                for cell in buckets..<max(buckets, new.count) where abs(new[cell] - new[cell - buckets]) > tolerance {
+                    edges += 1
+                    if abs(new[cell] - prev[cell]) <= tolerance { stationary += 1 }
+                }
+            }
+        }
+        return edges == 0 ? 0 : Double(stationary) / Double(edges)
     }
 
     /// Lines two frames up. Among equally good fits, the one closest to `expected` wins — that
@@ -162,6 +187,7 @@ public enum ScrollOffsetFinder {
                 // Score every shift, in both directions: index = offset + limit.
                 var ratios = [Double](repeating: 0, count: 2 * limit + 1)
                 var matches = [Int](repeating: 0, count: 2 * limit + 1)
+                var compared = [Int](repeating: 0, count: 2 * limit + 1)
                 let cells = rows * buckets
                 changed.withUnsafeBufferPointer { changed in
                     for offset in -limit...limit {
@@ -182,6 +208,7 @@ public enum ScrollOffsetFinder {
                         guard pairs >= minimumPairs else { continue }
                         ratios[offset + limit] = Double(matched) / Double(pairs)
                         matches[offset + limit] = matched
+                        compared[offset + limit] = pairs
                     }
                 }
 
@@ -225,7 +252,8 @@ public enum ScrollOffsetFinder {
                     return pairs > 0 && matched * 5 >= pairs * 4
                 }
                 let seam = proven.isEmpty ? (overlap.lowerBound + overlap.upperBound) / 2 : proven[proven.count / 2]
-                return Match(offset: offset, seam: seam)
+                return Match(offset: offset, seam: seam, agreement: ratios[chosen],
+                             coverage: Double(compared[chosen]) / Double(newSamples.count + previousSamples.count))
             }
         }
     }
@@ -251,9 +279,12 @@ public struct ScrollStitcher: @unchecked Sendable {
         /// The frame couldn't be lined up with the previous one (scrolled too far at once, or the
         /// content changed). It was skipped; the previous frame is still the reference.
         case lost
-        /// The content moved the other way (up) since the previous frame. It was skipped; the
-        /// previous frame is still the reference.
-        case reversed
+        /// Part of the frame changed on its own (a video, an animation, a hover effect), but most of
+        /// it is where it was: nothing scrolled. It was skipped, like an unchanged frame.
+        case disturbed
+        /// The content is `rows` higher up than in the previous frame: it moved the other way. It was
+        /// skipped; the previous frame is still the reference.
+        case reversed(rows: Int)
         /// The image reached `maxHeight`; further frames are ignored.
         case reachedLimit
     }
@@ -271,6 +302,9 @@ public struct ScrollStitcher: @unchecked Sendable {
     public private(set) var hasScrolled = false
 
     private var referenceSignature: RowSignature
+    /// Above this share of edges in place, a frame counts as not scrolled unless there's strong
+    /// evidence that it did.
+    private static let stationaryLimit = 0.6
     /// Image row where the reference frame's first row sits.
     private var origin = 0
     private var slices: [CGImage]
@@ -302,9 +336,13 @@ public struct ScrollStitcher: @unchecked Sendable {
               let signature = signature ?? self.signature(of: frame) else { return .lost }
         if signature.isSimilar(to: referenceSignature) { return .unchanged }
 
-        guard let match = ScrollOffsetFinder.match(previous: referenceSignature, next: signature,
-                                                   expected: expectedOffset) else { return .lost }
-        if match.offset < 0 { return .reversed }
+        let match = ScrollOffsetFinder.match(previous: referenceSignature, next: signature, expected: expectedOffset)
+        if match.map({ $0.offset != 0 && !$0.isStrong }) ?? true,
+           ScrollOffsetFinder.stationaryShare(previous: referenceSignature, next: signature) >= Self.stationaryLimit {
+            return .disturbed
+        }
+        guard let match else { return .lost }
+        if match.offset < 0 { return .reversed(rows: -match.offset) }
         // Something blinked, but nothing scrolled.
         guard match.offset > 0 else { return .unchanged }
 
@@ -322,12 +360,31 @@ public struct ScrollStitcher: @unchecked Sendable {
         return isFull ? .reachedLimit : .appended(rows: height - oldHeight)
     }
 
+    /// Ends the image where `frame` ends, if that's a little above the last frame added. Scrolling by
+    /// trackpad can overshoot the end of a page and bounce back; this removes the empty space seen
+    /// meanwhile. `frame` is the content at rest.
+    public mutating func trimOverscroll(restingFrame frame: CGImage) {
+        guard hasScrolled, !isFull, frame.width == width, frame.height == frameHeight,
+              let signature = signature(of: frame),
+              let match = ScrollOffsetFinder.match(previous: referenceSignature, next: signature),
+              match.offset < 0, match.isStrong, -match.offset <= frameHeight / 2, origin + match.offset >= 0,
+              let slice = Self.copyRows(of: frame, from: match.seam, count: frameHeight - match.seam) else { return }
+        let join = origin + match.offset + match.seam
+        truncate(to: join)
+        slices.append(slice)
+        height = join + slice.height
+        origin += match.offset
+        referenceSignature = signature
+    }
+
     /// Drops everything from image row `row` down.
     private mutating func truncate(to row: Int) {
         while height > row, let last = slices.popLast() {
             let top = height - last.height
             height = top
-            if top < row, let kept = last.cropping(to: CGRect(x: 0, y: 0, width: width, height: row - top)) {
+            // Copied rather than cropped: a crop would keep all of `last` in memory, and with many
+            // frames a second that adds up to many times the size of the image.
+            if top < row, let kept = Self.copyRows(of: last, from: 0, count: row - top) {
                 slices.append(kept)
                 height = row
             }

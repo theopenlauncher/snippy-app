@@ -139,7 +139,7 @@ before marking these ✅.
 | ✅ Instant text/QR recognition hotkey (⌥⇧⌘O, menu-bar item; Vision on-device; QR first, then text; Join Lines / Open Link toast) | F2, F3 |
 | ⬜ Blur Text / Erase Text (glyph masks) | D12 |
 | 🟡 Scrolling capture — automatic (Accessibility + CGEvent scroll, repeated `SCScreenshotManager` frames, row-hash stitching, sticky header/footer detection, max height). Built; stitching unit-tested (`ScrollStitcherTests`). Missing: on-screen verification across apps, speed setting, reverse/upward capture | A6 |
-| 🟡 Scrolling capture — manual (user scrolls, stops on Return/Esc). Built, same tests. Missing: on-screen verification, 3 s idle stop | A7 |
+| 🟡 Scrolling capture — manual (user scrolls, stops at the end or on Return/Esc). Built, same tests. Ends by itself at the end of the content. Missing: on-screen verification | A7 |
 | ⬜ Ruler / distance measurement (arrows / 1·2 held, Shift outer size, click imprints) | E2, D13 |
 | ⬜ Guides (⌥S / ⌥D) | E3 |
 | ⬜ Colour inspector: Tab pixel, ⇧Tab text colour, C average; HEX / RGB / HSL / OKLCH / P3; WCAG contrast | E1 |
