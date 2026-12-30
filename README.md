@@ -51,8 +51,9 @@ accounts, no paid tiers and no telemetry.
   cover them. Choose a background: your wallpaper, transparent (with the shadow), a solid colour,
   or trimmed with no shadow.
 - **Scrolling capture.** Select an area or a window and Snippy scrolls it and stitches the result
-  into one tall image. If you allow Accessibility, Snippy scrolls for you and stops at the end;
-  otherwise you scroll and it follows along. Sticky headers and footers appear only once.
+  into one tall image. If you allow Accessibility, Snippy scrolls for you; otherwise you
+  scroll and it follows along. Either way it finishes by itself at the end. Sticky headers and
+  footers appear only once.
 - **Fullscreen capture** of the display under the pointer, or of all displays stitched into one
   image.
 - **Repeat last area**, which remembers the area across relaunches, and **delayed capture** with a
@@ -129,7 +130,7 @@ light or dark theme.
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/scroll-capture-controls-dark.png">
         <img src="docs/images/scroll-capture-controls-light.png" alt="Scrolling capture controls showing the stitched image size">
       </picture>
-      <p align="center"><sub><b>Scrolling capture.</b> The image grows as you scroll; press Return when done.</sub></p>
+      <p align="center"><sub><b>Scrolling capture.</b> The image grows as you scroll and finishes at the end of the page.</sub></p>
       <br>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-general-dark.png">

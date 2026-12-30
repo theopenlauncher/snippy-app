@@ -217,7 +217,7 @@ final class ScrollStitcherTests: XCTestCase {
         let page = pageRows(400)
         let viewport = 100
         var stitcher = ScrollStitcher(firstFrame: frame(page: page, position: 150, viewport: viewport), maxHeight: 10_000)!
-        XCTAssertEqual(stitcher.add(frame(page: page, position: 90, viewport: viewport)), .reversed)
+        XCTAssertEqual(stitcher.add(frame(page: page, position: 90, viewport: viewport)), .reversed(rows: 60))
         XCTAssertFalse(stitcher.hasScrolled)
         XCTAssertEqual(stitcher.add(frame(page: page, position: 200, viewport: viewport)), .appended(rows: 50))
     }
@@ -241,5 +241,185 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertEqual(result.count, 600)
         // Right of the video, everything below the first header is the page itself.
         XCTAssertEqual(result[header...].map { Array($0[12...]) }, page[header...].map { Array($0[12...]) })
+    }
+
+    // MARK: - The end of the page
+
+    /// A page that ends in a banner (rows 40–60 of the last screen) which looks different every time.
+    private func endFrame(page: [[UInt32]], viewport: Int, tick: Int) -> CGImage {
+        var rows = Array(page.suffix(viewport))
+        rows.replaceSubrange(40..<60, with: pageRows(20, seed: UInt32(tick + 9_000)))
+        return image(rows)
+    }
+
+    func testAnimationWithoutScrollingIsDisturbedNotLost() {
+        let page = pageRows(300)
+        var stitcher = ScrollStitcher(firstFrame: endFrame(page: page, viewport: 100, tick: 0), maxHeight: 10_000)!
+        for tick in 1...20 {
+            XCTAssertEqual(stitcher.add(endFrame(page: page, viewport: 100, tick: tick), expectedOffset: 40), .disturbed)
+        }
+        XCTAssertEqual(stitcher.height, 100)
+    }
+
+    func testOverscrollIsTrimmed() {
+        let page = pageRows(300) + Array(repeating: Array(repeating: 0xFFFF_FFFF, count: width), count: 40)
+        let viewport = 100
+        var stitcher = ScrollStitcher(firstFrame: frame(page: page, position: 120, viewport: viewport), maxHeight: 10_000)!
+        XCTAssertEqual(stitcher.add(frame(page: page, position: 170, viewport: viewport)), .appended(rows: 50))
+        XCTAssertEqual(stitcher.add(frame(page: page, position: 225, viewport: viewport)), .appended(rows: 55)) // 25 too far
+        let resting = frame(page: page, position: 200, viewport: viewport)
+        XCTAssertEqual(stitcher.add(resting), .reversed(rows: 25))
+        stitcher.trimOverscroll(restingFrame: resting)
+        XCTAssertEqual(rows(of: stitcher.makeImage()!), Array(page[120..<300]))
+    }
+
+    // MARK: - Automatic scrolling, simulated
+
+    private struct Run {
+        var rows: [[UInt32]]
+        var finished: Bool
+        /// Seconds from arriving at the end of the page to finishing.
+        var tail: Double
+        var upwardPoints: Int
+        var spotsTried: Int
+    }
+
+    /// Runs the pacer and the stitcher against a page (1 point = 1 pixel) in an app that shows scrolling
+    /// `lag` seconds late, with a frame every 60 ms.
+    private func simulate(page: [[UInt32]], start: Int = 0, viewport: Int = 200, lag: Double = 0.03,
+                          gain: Double = 1, inverted: Bool = false, scrollable: Bool = true,
+                          animatedEnd: Bool = false) -> Run {
+        let end = page.count - viewport
+        var position = Double(start), time = 0.0, reachedEnd: Double?
+        var queue: [(due: Double, points: Int)] = []
+        var up = 0, spots = 1, tick = 0
+        var pacer = AutoScrollPacer(viewportHeight: Double(viewport), spots: 4, now: 0)
+
+        func render() -> CGImage {
+            tick += 1
+            let top = Int(position.rounded())
+            var rows = Array(page[top..<(top + viewport)])
+            if animatedEnd {
+                let banner = pageRows(40, seed: UInt32(tick + 9_000))
+                for row in 0..<40 where (0..<viewport).contains(page.count - 90 + row - top) {
+                    rows[page.count - 90 + row - top] = banner[row]
+                }
+            }
+            return image(rows)
+        }
+        func scroll(_ points: Int) {
+            guard scrollable, points != 0 else { return }
+            queue.append((time + lag, inverted ? -points : points))
+        }
+        func advance() {
+            time += 0.008
+            while let next = queue.first, next.due <= time {
+                queue.removeFirst()
+                let target = min(max(position + Double(next.points) * gain, 0), Double(end))
+                if target < position { up += Int(position - target) }
+                position = target
+            }
+            if Int(position) >= end, reachedEnd == nil { reachedEnd = time }
+        }
+
+        var stitcher = ScrollStitcher(firstFrame: render(), maxHeight: 100_000)!
+        while time < 60 {
+            pacer.beginFrame()
+            let frame = render()
+            for _ in 0..<7 { // capturing and matching take a while; scrolling goes on
+                scroll(pacer.nextScroll(now: time))
+                advance()
+            }
+            let step = stitcher.add(frame, expectedOffset: pacer.expectedPoints)
+            switch pacer.record(step, now: time) {
+            case .keepGoing, .nudge: continue
+            case .tryNextSpot: spots += 1; continue
+            case .putBack(let points): scroll(points)
+            case .finish: break
+            }
+            for _ in 0..<10 { advance() }
+            return Run(rows: rows(of: stitcher.makeImage()!), finished: true, tail: time - (reachedEnd ?? 0),
+                       upwardPoints: up, spotsTried: spots)
+        }
+        return Run(rows: [], finished: false, tail: .infinity, upwardPoints: up, spotsTried: spots)
+    }
+
+    func testAutomaticScrollingStopsAtTheEndByItself() {
+        let page = pageRows(1_400)
+        let run = simulate(page: page)
+        XCTAssertTrue(run.finished)
+        XCTAssertLessThan(run.tail, 2)
+        XCTAssertEqual(run.upwardPoints, 0)
+        XCTAssertEqual(run.rows, page)
+    }
+
+    func testAnimationAtTheEndNeitherScrollsUpNorKeepsItGoing() {
+        let page = pageRows(1_000)
+        let run = simulate(page: page, animatedEnd: true)
+        XCTAssertTrue(run.finished)
+        XCTAssertLessThan(run.tail, 2)
+        XCTAssertEqual(run.upwardPoints, 0)
+        XCTAssertEqual(run.rows.count, page.count)
+        XCTAssertEqual(Array(run.rows[..<910]), Array(page[..<910]))
+    }
+
+    // Separate tests, so they can run in parallel.
+    func testAutomaticScrollingInSlowApp() { checkWholePage(lag: 0.25, gain: 1) }
+    func testAutomaticScrollingInAppThatScrollsLess() { checkWholePage(lag: 0.03, gain: 0.5) }
+    func testAutomaticScrollingInAppThatScrollsMore() { checkWholePage(lag: 0.03, gain: 2) }
+
+    private func checkWholePage(lag: Double, gain: Double) {
+        let page = pageRows(1_000)
+        let run = simulate(page: page, lag: lag, gain: gain)
+        XCTAssertEqual(run.rows, page)
+        XCTAssertEqual(run.upwardPoints, 0)
+    }
+
+    func testInvertedScrolling() {
+        let page = pageRows(900)
+        XCTAssertEqual(simulate(page: page, inverted: true).rows, page) // does nothing at the top
+        XCTAssertEqual(simulate(page: page, start: 300, inverted: true).rows, Array(page[300...]))
+    }
+
+    func testNothingToScroll() {
+        let page = pageRows(400)
+        let still = simulate(page: page, scrollable: false)
+        XCTAssertTrue(still.finished)
+        XCTAssertEqual(still.rows, Array(page[..<200]))
+        // Already at the end: other spots are tried, and at most a tiny move up is put back.
+        let atEnd = simulate(page: page, start: 200)
+        XCTAssertTrue(atEnd.finished)
+        XCTAssertLessThanOrEqual(atEnd.upwardPoints, 24)
+        XCTAssertEqual(atEnd.rows, Array(page[200...]))
+    }
+
+    // MARK: - The end when scrolling by hand
+
+    func testManualScrollingEndsWhenPushingAgainstTheEnd() {
+        var detector = ManualScrollEndDetector()
+        detector.userScrolled(points: 100, now: 0)
+        XCTAssertFalse(detector.record(.unchanged, now: 5), "nothing scrolled yet")
+        XCTAssertFalse(detector.record(.appended(rows: 100), now: 5.1))
+        XCTAssertFalse(detector.record(.unchanged, now: 20), "a pause isn't the end")
+        detector.userScrolled(points: 60, now: 20)
+        XCTAssertTrue(detector.record(.disturbed, now: 20.1))
+    }
+
+    func testManualScrollingEndsAfterBouncingBack() {
+        var detector = ManualScrollEndDetector()
+        detector.userScrolled(points: 80, now: 1)
+        XCTAssertFalse(detector.record(.appended(rows: 80), now: 1.05))
+        XCTAssertFalse(detector.record(.reversed(rows: 20), now: 1.2))
+        XCTAssertFalse(detector.record(.reversed(rows: 30), now: 1.3))
+        XCTAssertTrue(detector.record(.reversed(rows: 30), now: 2.6))
+    }
+
+    func testManualScrollingUpIsNotTheEnd() {
+        var detector = ManualScrollEndDetector()
+        detector.userScrolled(points: 80, now: 1)
+        XCTAssertFalse(detector.record(.appended(rows: 80), now: 1.05))
+        detector.userScrolled(points: -50, now: 1.2)
+        XCTAssertFalse(detector.record(.reversed(rows: 50), now: 1.3))
+        XCTAssertFalse(detector.record(.reversed(rows: 50), now: 10))
     }
 }

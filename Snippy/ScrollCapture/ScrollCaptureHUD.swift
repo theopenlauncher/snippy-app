@@ -179,9 +179,9 @@ struct ScrollCaptureControls: View {
     private var message: String {
         switch model.status {
         case .starting: "Getting ready…"
-        case .scrolling: "Scrolling… Press Return or Esc to stop."
-        case .waitingForUser: "Scroll down slowly. Press Return or Esc when you're done."
-        case .following: "Keep scrolling. Press Return or Esc when you're done."
+        case .scrolling: "Stops at the end. Press Return to stop now."
+        case .waitingForUser: "Scroll down to the end, or press Return when done."
+        case .following: "Keep scrolling. Stops at the end, or press Return."
         case .lostTrack: "Too fast — scroll back up a little, then continue more slowly."
         case .reachedLimit: "Reached the maximum length."
         case .finishing: "Finishing…"

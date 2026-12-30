@@ -15,11 +15,11 @@ enum ScrollCaptureOutcome {
 /// The region is captured over and over while its content scrolls, and `ScrollStitcher` keeps the
 /// rows each frame reveals. With Accessibility allowed, Snippy scrolls by posting scroll-wheel
 /// events and stops at the end of the content; without it (or if automatic scrolling is off in
-/// Settings), the user scrolls and Snippy follows.
+/// Settings), the user scrolls and Snippy follows, and it also ends by itself at the end.
 ///
 /// Snippy never activates: the app being captured stays frontmost. Return or Esc (grabbed
-/// system-wide for the session), the Done button or the shortcut again finish and keep the image;
-/// Cancel throws it away.
+/// system-wide for the session), the Done button or the shortcut again finish early and keep the
+/// image; Cancel throws it away.
 final class ScrollCaptureSession {
 
     enum Mode { case automatic, manual }
@@ -40,6 +40,11 @@ final class ScrollCaptureSession {
     private var task: Task<Void, Never>?
     private var completion: ((ScrollCaptureOutcome) -> Void)?
     private var stopRequested = false
+    /// Automatic mode: how scrolling proceeds, and where its events go (Quartz coordinates).
+    private var pacer: AutoScrollPacer?
+    private var scrollTarget = CGPoint.zero
+    /// Manual mode: notices the end of the content.
+    private var endDetector = ManualScrollEndDetector()
 
     /// Overlay scroll bars appear at the right edge while content scrolls; they're left out when
     /// comparing frames.
@@ -141,8 +146,9 @@ final class ScrollCaptureSession {
         }
     }
 
-    /// Scrolls by posting scroll-wheel events, about half the visible height at a time, until
-    /// nothing moves any more, the size limit is reached or the user stops it.
+    /// Scrolls smoothly by posting small scroll-wheel events while capturing and stitching what
+    /// comes into view, until the content ends, the size limit is reached or the user stops it.
+    /// `AutoScrollPacer` decides how far and how fast, and when it's over.
     private func scrollAutomatically(source: ScreenCaptureService.RegionFrameSource,
                                      stitcher: inout ScrollStitcher) async throws {
         model.status = .scrolling
@@ -154,112 +160,90 @@ final class ScrollCaptureSession {
                                 primaryDisplayHeight: primaryHeight)
         }
         var targetIndex = 0
-        Self.movePointer(to: targets[0])
+        scrollTarget = targets[0]
+        Self.movePointer(to: scrollTarget)
 
-        var direction = 1
-        var triedOtherDirection = false
-        var stepFactor = 0.5
-        var idle = 0, lost = 0 // in a row
+        pacer = AutoScrollPacer(viewportHeight: region.height, spots: targets.count, now: Self.now)
+        let scrolling = Task { [weak self] in
+            while !Task.isCancelled, let self, !self.stopRequested {
+                let points = self.pacer?.nextScroll(now: Self.now) ?? 0
+                if points != 0 { Self.postScroll(points: points, at: self.scrollTarget) }
+                try? await Task.sleep(for: .milliseconds(8), tolerance: .zero)
+            }
+        }
+        defer { scrolling.cancel() }
 
         while !stopRequested {
             try Task.checkCancellation()
-            let target = targets[targetIndex]
-            let points = max(Int(region.height * stepFactor), 20)
-            await Self.postScroll(points: points * direction, at: target)
-            let (frame, signature) = try await settledFrame(from: source, stitcher: stitcher)
+            let started = Self.now
+            pacer?.beginFrame()
+            let expected = CGFloat(pacer?.expectedPoints ?? 0) * display.scale
+            let frame = try await source.capture()
             if stopRequested { break }
-
-            let step = await Self.add(frame, signature: signature,
-                                      expected: Int(CGFloat(points) * display.scale), to: &stitcher)
+            let step = await Self.add(frame, expected: Int(expected), to: &stitcher)
             update(from: stitcher)
-            switch step {
-            case .appended:
-                idle = 0
-                lost = 0
-            case .unchanged where stitcher.hasScrolled:
-                // The end, unless the app is slow or still loading more: give it a little longer.
-                idle += 1
-                if idle >= 3 { return }
-                try await Task.sleep(for: .milliseconds(250))
-                Self.movePointer(to: target) // the user may have moved it away
-            case .unchanged:
-                if targetIndex + 1 < targets.count {
-                    targetIndex += 1
-                } else if !triedOtherDirection {
-                    // Some setups invert synthetic scroll events, which do nothing at the top.
-                    triedOtherDirection = true
-                    direction = -direction
-                    targetIndex = 0
-                } else {
-                    return // nothing here scrolls
-                }
-                Self.movePointer(to: targets[targetIndex])
-            case .reversed where !stitcher.hasScrolled && lost == 0:
-                // The content moved up: put it back.
-                await Self.postScroll(points: -points * direction, at: target)
-                // Up was the second thing tried, so it was already at the end.
-                if triedOtherDirection { return }
-                // Otherwise scroll events are inverted.
-                triedOtherDirection = true
-                direction = -direction
-            case .reversed:
-                // Still above the last good frame (after going back, below). Keep going down.
-                lost += 1
-                if lost >= 6 { return }
-            case .lost:
-                // Too far for the frames to overlap, or too much changed. Go back, and take
-                // smaller steps from now on.
-                lost += 1
-                if lost >= 6 { return }
-                stepFactor = max(stepFactor / 2, 0.1)
-                await Self.postScroll(points: -points * direction, at: target)
-            case .reachedLimit:
+            if step == .reachedLimit {
                 model.status = .reachedLimit
                 return
             }
+
+            switch pacer?.record(step, now: Self.now) ?? .finish {
+            case .keepGoing:
+                break
+            case .nudge:
+                Self.movePointer(to: scrollTarget) // the user may have moved it away
+            case .tryNextSpot:
+                targetIndex = (targetIndex + 1) % targets.count
+                scrollTarget = targets[targetIndex]
+                Self.movePointer(to: scrollTarget)
+            case .putBack(let points):
+                scrolling.cancel()
+                Self.postScroll(points: points, at: scrollTarget)
+                return
+            case .finish:
+                scrolling.cancel()
+                stitcher.trimOverscroll(restingFrame: try await source.capture())
+                return
+            }
+            try await Self.waitForNextFrame(since: started)
         }
     }
 
-    /// Captures many times a second while the user scrolls.
+    /// Captures many times a second while the user scrolls, until they reach the end or stop it.
     private func followUser(source: ScreenCaptureService.RegionFrameSource,
                             stitcher: inout ScrollStitcher) async throws {
         model.status = .waitingForUser
+        endDetector = ManualScrollEndDetector()
+        // Watching other apps' scroll events needs no permission.
+        let monitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, self.region.contains(NSEvent.mouseLocation) else { return }
+            // Positive deltas scroll up; mouse wheels report lines instead of points.
+            let points = -event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
+            self.endDetector.userScrolled(points: points, now: Self.now)
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+
         while !stopRequested {
-            try await Task.sleep(for: .milliseconds(40))
             try Task.checkCancellation()
-            if stopRequested { break }
+            let started = Self.now
             let frame = try await source.capture()
-            let step = await Self.add(frame, signature: nil, expected: nil, to: &stitcher)
+            if stopRequested { break }
+            let step = await Self.add(frame, expected: nil, to: &stitcher)
             update(from: stitcher)
             switch step {
             case .appended: model.status = .following
-            case .unchanged, .reversed: break // scrolling back up a little is fine
+            case .unchanged, .disturbed, .reversed: break // scrolling back up a little is fine
             case .lost: model.status = .lostTrack
             case .reachedLimit:
                 model.status = .reachedLimit
                 return
             }
-        }
-    }
-
-    /// Waits for scrolling (and any smooth-scroll animation) to come to rest, then returns that
-    /// frame and its signature.
-    private func settledFrame(from source: ScreenCaptureService.RegionFrameSource,
-                              stitcher: ScrollStitcher) async throws -> (CGImage, RowSignature?) {
-        try await Task.sleep(for: .milliseconds(140))
-        var frame = try await source.capture()
-        var signature = await Self.signature(of: frame, using: stitcher)
-        for _ in 0..<4 {
-            try await Task.sleep(for: .milliseconds(70))
-            let next = try await source.capture()
-            let nextSignature = await Self.signature(of: next, using: stitcher)
-            if let nextSignature, let signature, nextSignature.changedFraction(from: signature) < 0.01 {
-                return (next, nextSignature)
+            if endDetector.record(step, now: Self.now) {
+                stitcher.trimOverscroll(restingFrame: frame)
+                return
             }
-            frame = next
-            signature = nextSignature
+            try await Self.waitForNextFrame(since: started)
         }
-        return (frame, signature)
     }
 
     private func update(from stitcher: ScrollStitcher) {
@@ -269,21 +253,25 @@ final class ScrollCaptureSession {
 
     // MARK: - Background work
 
-    /// Hashing and matching a frame takes a few milliseconds per megapixel; keep it off the main thread.
-    private static func add(_ frame: CGImage, signature: RowSignature?, expected: Int?,
-                            to stitcher: inout ScrollStitcher) async -> ScrollStitcher.Step {
+    /// Profiling and matching a frame takes a few milliseconds per megapixel; keep it off the main thread.
+    private static func add(_ frame: CGImage, expected: Int?, to stitcher: inout ScrollStitcher) async -> ScrollStitcher.Step {
         let current = stitcher
         let (updated, step) = await Task.detached(priority: .userInitiated) {
             var copy = current
-            let step = copy.add(frame, signature: signature, expectedOffset: expected)
+            let step = copy.add(frame, expectedOffset: expected)
             return (copy, step)
         }.value
         stitcher = updated
         return step
     }
 
-    private static func signature(of frame: CGImage, using stitcher: ScrollStitcher) async -> RowSignature? {
-        await Task.detached(priority: .userInitiated) { stitcher.signature(of: frame) }.value
+    /// Seconds, unaffected by clock changes.
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// At most about 40 frames a second: more only costs energy.
+    private static func waitForNextFrame(since start: TimeInterval) async throws {
+        let remaining = 0.025 - (now - start)
+        if remaining > 0 { try await Task.sleep(for: .seconds(remaining)) }
     }
 
     private static func movePointer(to location: CGPoint) {
@@ -291,22 +279,13 @@ final class ScrollCaptureSession {
         CGAssociateMouseAndMouseCursorPosition(1)
     }
 
-    /// Posts pixel-precise scroll events, split into a few smaller ones the way a trackpad sends
-    /// them (some apps clamp single large deltas). Positive `points` scroll down.
-    private static func postScroll(points: Int, at location: CGPoint) async {
-        let chunks = 6
-        var remaining = points
-        for index in 0..<chunks {
-            let amount = remaining / (chunks - index)
-            remaining -= amount
-            guard amount != 0,
-                  let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                      wheel1: Int32(-amount), wheel2: 0, wheel3: 0) else { continue }
-            event.location = location
-            event.flags = [] // a held Shift or Command would scroll sideways or zoom
-            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            event.post(tap: .cghidEventTap)
-            try? await Task.sleep(for: .milliseconds(12))
-        }
+    /// Posts one pixel-precise scroll event, like those a trackpad sends. Positive `points` scroll down.
+    private static func postScroll(points: Int, at location: CGPoint) {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: Int32(-points), wheel2: 0, wheel3: 0) else { return }
+        event.location = location
+        event.flags = [] // a held Shift or Command would scroll sideways or zoom
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.post(tap: .cghidEventTap)
     }
 }

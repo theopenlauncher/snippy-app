@@ -123,7 +123,7 @@ struct CaptureSettingsView: View {
 
     private var scrollHelp: String {
         if !scrollAutomatically {
-            return "You scroll the content yourself; Snippy stitches it as you go. Press Return or Esc to finish."
+            return "You scroll the content yourself; Snippy stitches it as you go and finishes at the end, or when you press Return or Esc."
         }
         return permissions.accessibilityGranted
             ? "Snippy scrolls the selected area to the end, or until you press Return or Esc. Select only the part that scrolls for the cleanest result."

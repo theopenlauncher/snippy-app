@@ -150,8 +150,9 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
             ├─ ScrollCaptureHUD: accent frame just outside the region (click-through) + controls
             ├─ RegionFrameSource: SCScreenshotManager with sourceRect, Snippy's app excluded, no cursor
             ├─ automatic (Accessibility): pointer parked mid-region (other spots are tried if nothing
-            │     scrolls there), CGEvent pixel scroll ≈ 50 % of the region, settle, stitch, repeat
-            └─ manual: capture every ~40 ms while the user scrolls
+            │     scrolls there), small CGEvent pixel scrolls every ~8 ms while frames are captured
+            │     and stitched; AutoScrollPacer (SnippyCore, pure) sets speed, distance and the end
+            └─ manual: capture up to 40×/s while the user scrolls; ManualScrollEndDetector ends it
                   │
                   ▼
         ScrollStitcher (SnippyCore, pure): RowSignature (mean brightness of ≤64 vertical strips
@@ -165,10 +166,18 @@ Hotkey ─► frozen overlay (area or window) ─► ScrollCaptureSession(region
 - **One display.** The region is clipped to the display holding most of it.
 - **Snippy never activates.** Return / Esc / keypad Enter are grabbed with temporary Carbon
   hotkeys for the session (`HotkeyCenter.registerTemporary`), so the captured app stays frontmost.
-- **Ending automatically:** three scrolls in a row with no movement (end of content), the maximum
-  length (`ScrollCaptureLimit`), or six frames in a row that couldn't be lined up. A frame that
-  overshoots is undone with a reverse scroll and the step halves. The direction flips once if the
-  first scroll moves content up, or if nothing moves at any of the spots tried.
+- **Pacing:** scrolling runs at most 35 % of the region's height ahead of the last frame that showed
+  progress, so frames always overlap and nothing has to be undone: it never scrolls back up to
+  recover. The same limit stops it at the end of the content.
+- **Ending automatically:** no progress for 3 × 0.4 s despite small nudges (end of content), or the
+  maximum length (`ScrollCaptureLimit`). Frames where ≥60 % of the edges are still in place, and no
+  shift has strong evidence, are `disturbed` (a video or animation), which counts as no progress.
+- **Inverted scrolling:** the direction flips once if the first scroll moves content up. If nothing
+  moves at any spot, a 24 pt probe the other way is tried, and put back if the content was simply at
+  its end.
+- **Ending by hand:** scroll events over the region (global `NSEvent` monitor, no permission needed)
+  tell the end from a pause: it's the end if the user keeps scrolling down, or the content bounces
+  back, and it then rests for 1.2 s. Overscrolled empty space is trimmed.
 - **Static strips:** a non-scrolling sidebar or window edge *beside* the scrolling content is
   ignored when lining frames up, but it is kept in the image, so it repeats down the result.
 
